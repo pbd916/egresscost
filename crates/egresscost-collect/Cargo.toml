@@ -10,6 +10,8 @@ repository.workspace = true
 [dependencies]
 egresscost-abi.workspace = true
 egresscost-core.workspace = true
+egresscost-netmap.workspace = true
+egresscost-pricing.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -22,6 +24,13 @@ tracing = { workspace = true }
 aya = "0.13"
 egresscost-abi = { workspace = true, features = ["user"] }
 libc = "0.2"
+
+[features]
+default = []
+# Embeds the compiled eBPF object in the binary. Release builds enable it so
+# the shipped artefact is self-contained; development builds leave it off to
+# avoid needing bpf-linker for every `cargo check`.
+embed-bpf = []
 
 [dev-dependencies]
 tempfile = "3"

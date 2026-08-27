@@ -1,0 +1,245 @@
+//! Reading process detail from `/proc`.
+//!
+//! The parsers are separated from the file reads so the awkward formats can be
+//! tested against real samples on any host.
+
+use std::path::Path;
+
+use egresscost_core::{ContainerRef, ProcessMeta};
+
+/// Extracts the process start time, in clock ticks since boot, from the
+/// contents of `/proc/<pid>/stat`.
+///
+/// The trap: field two is the executable name in parentheses, and it may
+/// contain both spaces and closing parentheses. Splitting on whitespace, or on
+/// the first `)`, misreads any process whose name contains either -- and a
+/// misread start time silently breaks the identity that keeps a recycled PID
+/// from inheriting a dead process's cost.
+#[must_use]
+pub fn parse_start_time(stat: &str) -> Option<u64> {
+    const STARTTIME_FIELD: usize = 22;
+    const FIRST_FIELD_AFTER_COMM: usize = 3;
+
+    let after_comm = &stat[stat.rfind(')')? + 1..];
+    after_comm
+        .split_whitespace()
+        .nth(STARTTIME_FIELD - FIRST_FIELD_AFTER_COMM)?
+        .parse()
+        .ok()
+}
+
+/// Extracts the executable name from `/proc/<pid>/stat`, without its
+/// parentheses.
+#[must_use]
+pub fn parse_comm(stat: &str) -> Option<&str> {
+    let open = stat.find('(')?;
+    let close = stat.rfind(')')?;
+    (close > open).then(|| &stat[open + 1..close])
+}
+
+/// Renders `/proc/<pid>/cmdline`, which is NUL-separated, as one line.
+#[must_use]
+pub fn parse_cmdline(raw: &[u8], max_len: usize) -> Option<String> {
+    let text = raw
+        .split(|&b| b == 0)
+        .filter(|part| !part.is_empty())
+        .map(String::from_utf8_lossy)
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    if text.is_empty() {
+        // Kernel threads have an empty cmdline. That is information, not a
+        // failure, and the caller falls back to the name from `stat`.
+        return None;
+    }
+    Some(truncate_on_char_boundary(&text, max_len))
+}
+
+fn truncate_on_char_boundary(s: &str, max_len: usize) -> String {
+    if s.len() <= max_len {
+        return s.to_owned();
+    }
+    let mut end = max_len.min(s.len());
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &s[..end])
+}
+
+/// Extracts a container id from `/proc/<pid>/cgroup`.
+///
+/// Every runtime writes a different path, so this looks for the shape they all
+/// share: a 64-character hex id somewhere in the last path segment.
+#[must_use]
+pub fn parse_container_id(cgroup: &str) -> Option<String> {
+    const ID_LEN: usize = 64;
+
+    for line in cgroup.lines() {
+        let path = line.rsplit(':').next()?;
+        for segment in path.rsplit('/') {
+            // Strip the decorations runtimes add: `docker-<id>.scope`,
+            // `cri-containerd-<id>.scope`, `crio-<id>.scope`.
+            let candidate = segment
+                .trim_end_matches(".scope")
+                .rsplit('-')
+                .next()
+                .unwrap_or(segment);
+            if candidate.len() == ID_LEN && candidate.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Some(candidate.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Reads everything we can learn about one process.
+///
+/// Returns `None` when the process has gone, which is routine rather than
+/// exceptional: a short-lived process can exit between being seen on a packet
+/// and being looked up.
+#[must_use]
+pub fn read_process(proc_root: &Path, tgid: u32, max_cmdline: usize) -> Option<ProcessDetail> {
+    let dir = proc_root.join(tgid.to_string());
+    let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
+
+    let start_time_ticks = parse_start_time(&stat)?;
+    let comm = parse_comm(&stat).map(str::to_owned);
+    let cmdline = std::fs::read(dir.join("cmdline"))
+        .ok()
+        .and_then(|raw| parse_cmdline(&raw, max_cmdline));
+    let container = std::fs::read_to_string(dir.join("cgroup"))
+        .ok()
+        .and_then(|c| parse_container_id(&c))
+        .map(|id| ContainerRef {
+            id,
+            name: None,
+            pod: None,
+        });
+
+    Some(ProcessDetail {
+        start_time_ticks,
+        meta: ProcessMeta {
+            comm,
+            cmdline,
+            container,
+        },
+    })
+}
+
+/// What [`read_process`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessDetail {
+    /// Start time in clock ticks since boot, as `/proc` reports it.
+    pub start_time_ticks: u64,
+    pub meta: ProcessMeta,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A real line, shortened after the fields this parser reads.
+    const NGINX: &str = "1234 (nginx) S 1 1234 1234 0 -1 4194560 1234 0 0 0 10 5 0 0 20 0 1 0 \
+                         987654 12345678 500 18446744073709551615 1 2 3";
+
+    #[test]
+    fn reads_the_start_time() {
+        assert_eq!(parse_start_time(NGINX), Some(987_654));
+    }
+
+    #[test]
+    fn reads_a_start_time_when_the_process_name_contains_spaces() {
+        let stat = NGINX.replace("(nginx)", "(my worker thread)");
+        assert_eq!(parse_start_time(&stat), Some(987_654));
+    }
+
+    #[test]
+    fn reads_a_start_time_when_the_process_name_contains_a_parenthesis() {
+        // Splitting on the first ')' would take "S" for the start time.
+        let stat = NGINX.replace("(nginx)", "(weird):) name)");
+        assert_eq!(parse_start_time(&stat), Some(987_654));
+    }
+
+    #[test]
+    fn reads_the_process_name() {
+        assert_eq!(parse_comm(NGINX), Some("nginx"));
+        assert_eq!(
+            parse_comm(&NGINX.replace("(nginx)", "(my worker)")),
+            Some("my worker")
+        );
+    }
+
+    #[test]
+    fn a_truncated_stat_line_yields_nothing_rather_than_a_wrong_number() {
+        assert_eq!(parse_start_time("1234 (nginx) S 1 2 3"), None);
+        assert_eq!(parse_start_time("garbage"), None);
+        assert_eq!(parse_start_time(""), None);
+    }
+
+    #[test]
+    fn joins_a_nul_separated_command_line() {
+        assert_eq!(
+            parse_cmdline(b"nginx\0-g\0daemon off;\0", 100).as_deref(),
+            Some("nginx -g daemon off;")
+        );
+    }
+
+    #[test]
+    fn an_empty_command_line_means_a_kernel_thread_not_a_failure() {
+        assert_eq!(parse_cmdline(b"", 100), None);
+        assert_eq!(parse_cmdline(b"\0\0\0", 100), None);
+    }
+
+    #[test]
+    fn a_long_command_line_is_truncated_without_splitting_a_character() {
+        let long = format!("java\0{}\0", "é".repeat(100));
+        let got = parse_cmdline(long.as_bytes(), 21).unwrap();
+        assert!(got.ends_with("..."), "{got}");
+        assert!(got.len() <= 24, "{} bytes", got.len());
+    }
+
+    #[test]
+    fn finds_a_docker_container_id() {
+        let cgroup = "0::/system.slice/docker-3f2a1b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708.scope\n";
+        assert_eq!(
+            parse_container_id(cgroup).as_deref(),
+            Some("3f2a1b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708")
+        );
+    }
+
+    #[test]
+    fn finds_a_containerd_id_under_a_kubernetes_pod_slice() {
+        const ID: &str = "aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999";
+        let cgroup = format!(
+            "0::/kubepods.slice/kubepods-burstable.slice/\
+             kubepods-burstable-pod1234_5678.slice/cri-containerd-{ID}.scope\n"
+        );
+        assert_eq!(ID.len(), 64);
+        assert_eq!(parse_container_id(&cgroup).as_deref(), Some(ID));
+    }
+
+    #[test]
+    fn finds_an_id_in_the_cgroup_v1_layout() {
+        let cgroup =
+            "11:memory:/docker/3f2a1b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708\n";
+        assert_eq!(
+            parse_container_id(cgroup).as_deref(),
+            Some("3f2a1b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708")
+        );
+    }
+
+    #[test]
+    fn a_process_outside_any_container_has_no_container_id() {
+        assert_eq!(parse_container_id("0::/user.slice/user-1000.slice\n"), None);
+        assert_eq!(parse_container_id("0::/\n"), None);
+        assert_eq!(parse_container_id(""), None);
+    }
+
+    #[test]
+    fn a_hex_looking_segment_of_the_wrong_length_is_not_a_container_id() {
+        assert_eq!(
+            parse_container_id("0::/system.slice/docker-abc123.scope\n"),
+            None
+        );
+    }
+}

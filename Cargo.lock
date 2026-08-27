@@ -346,6 +346,8 @@ dependencies = [
  "aya",
  "egresscost-abi",
  "egresscost-core",
+ "egresscost-netmap",
+ "egresscost-pricing",
  "libc",
  "serde",
  "serde_json",

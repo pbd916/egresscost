@@ -37,7 +37,7 @@
 use aya_ebpf::bindings::{BPF_ANY, BPF_NOEXIST};
 use aya_ebpf::helpers::{bpf_get_current_cgroup_id, bpf_get_current_comm, bpf_get_current_pid_tgid};
 use aya_ebpf::macros::{cgroup_skb, fentry, map};
-use aya_ebpf::maps::{LruHashMap, PerCpuArray, PerCpuHashMap};
+use aya_ebpf::maps::{LruHashMap, LruPerCpuHashMap, PerCpuArray};
 use aya_ebpf::programs::{FEntryContext, SkBuffContext};
 use egresscost_abi::{
     stat, FlowKey, FlowStat, ProcInfo, SockOwner, AF_INET, AF_INET6, COMM_LEN,
@@ -64,9 +64,13 @@ static SOCK_OWNER: LruHashMap<u64, SockOwner> = LruHashMap::with_max_entries(MAX
 static PROC_INFO: LruHashMap<u32, ProcInfo> = LruHashMap::with_max_entries(MAX_PROCESSES, 0);
 
 /// The byte counter, already joined to a process.
+///
+/// Per-CPU, so the read-modify-write below needs no atomics. LRU, so a
+/// userspace stall or a pathological fan-out evicts old entries instead of
+/// wedging the map full for the rest of the capture.
 #[map]
-static FLOW_BYTES: PerCpuHashMap<FlowKey, FlowStat> =
-    PerCpuHashMap::with_max_entries(MAX_FLOWS, 0);
+static FLOW_BYTES: LruPerCpuHashMap<FlowKey, FlowStat> =
+    LruPerCpuHashMap::with_max_entries(MAX_FLOWS, 0);
 
 /// Counters that let userspace say what it missed.
 #[map]
