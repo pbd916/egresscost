@@ -1,0 +1,19 @@
+[package]
+name = "egresscost-abi"
+description = "repr(C) types shared between the egresscost eBPF programs and userspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# Enables userspace-only impls (aya::Pod). Never enable for the BPF target.
+user = ["dep:aya"]
+
+[dependencies]
+aya = { version = "0.13", optional = true }
+
+[lints]
+workspace = true

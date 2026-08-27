@@ -1,0 +1,33 @@
+[package]
+name = "egresscost"
+description = "ncdu for your cloud bill: per-process egress cost attribution with eBPF"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+default-run = "egresscost"
+
+[[bin]]
+name = "egresscost"
+path = "src/main.rs"
+
+[dependencies]
+egresscost-collect.workspace = true
+egresscost-core.workspace = true
+egresscost-netmap.workspace = true
+egresscost-pricing.workspace = true
+anyhow = { workspace = true }
+clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+crossterm = "0.28"
+ratatui = "0.29"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+insta = { version = "1.41", features = ["json"] }
+
+[lints]
+workspace = true

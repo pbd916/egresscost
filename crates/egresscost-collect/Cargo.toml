@@ -1,0 +1,30 @@
+[package]
+name = "egresscost-collect"
+description = "Flow collection backends for egresscost: eBPF, replay and mock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+egresscost-abi.workspace = true
+egresscost-core.workspace = true
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+# The eBPF backend and everything it needs exist only on Linux. On other hosts
+# the crate still builds and still offers the replay and mock backends, which is
+# what makes TUI and pricing development possible on macOS.
+[target.'cfg(target_os = "linux")'.dependencies]
+aya = "0.13"
+egresscost-abi = { workspace = true, features = ["user"] }
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
