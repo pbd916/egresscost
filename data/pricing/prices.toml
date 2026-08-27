@@ -1,0 +1,108 @@
+# Egress rates for egresscost.
+#
+# These are PUBLISHED LIST PRICES, in USD, retrieved on the date below. They are
+# not your negotiated rates: an Enterprise Discount Program, a private pricing
+# agreement, or committed-use discounts all change them. Point `--prices` at
+# your own copy of this file to price against what you actually pay.
+#
+# Every value is a decimal string, never a TOML float. 0.09 has no exact binary
+# representation, and a price table is the wrong place to start rounding.
+#
+# Volume tiering is deliberately absent. A per-host agent cannot know the
+# fleet-wide monthly total that decides which tier applies, so the first-tier
+# rate is used and the README says so. For most people the first tier is where
+# the marginal byte is priced anyway.
+
+[meta]
+retrieved = "2026-08-27"
+currency = "USD"
+
+# --- AWS ---------------------------------------------------------------------
+
+[providers.aws]
+billing_unit = "gibibyte"
+source = "https://aws.amazon.com/ec2/pricing/on-demand/#Data_Transfer"
+
+[providers.aws.default]
+# Internet egress, first paid tier.
+internet = "0.09"
+# Leaving for another cloud is billed as internet egress.
+inter_cloud = "0.09"
+# Region to region. Varies by pair; this is the common case out of US regions.
+cross_region = "0.02"
+# Between availability zones, charged in each direction.
+cross_az = "0.01"
+# A public AWS endpoint in our own region, such as in-region S3.
+intra_region = "0.00"
+# NAT Gateway data processing, charged on every byte through the gateway
+# regardless of whether the transfer itself is free.
+nat_processing = "0.045"
+
+[providers.aws.regions.ap-south-1]
+internet = "0.1093"
+
+[providers.aws.regions.ap-southeast-1]
+internet = "0.12"
+
+[providers.aws.regions.ap-southeast-2]
+internet = "0.114"
+
+[providers.aws.regions.ap-northeast-1]
+internet = "0.114"
+
+[providers.aws.regions.sa-east-1]
+internet = "0.15"
+
+[providers.aws.regions.af-south-1]
+internet = "0.154"
+
+[providers.aws.regions.me-south-1]
+internet = "0.117"
+
+# --- GCP ---------------------------------------------------------------------
+
+[providers.gcp]
+billing_unit = "gibibyte"
+source = "https://cloud.google.com/vpc/network-pricing"
+
+[providers.gcp.default]
+# Premium tier internet egress to most destinations, first paid tier.
+internet = "0.12"
+inter_cloud = "0.12"
+cross_region = "0.02"
+# Between zones in one region.
+cross_az = "0.01"
+intra_region = "0.00"
+# Cloud NAT data processing.
+nat_processing = "0.045"
+
+[providers.gcp.regions.asia-south1]
+internet = "0.147"
+
+[providers.gcp.regions.australia-southeast1]
+internet = "0.19"
+
+[providers.gcp.regions.southamerica-east1]
+internet = "0.25"
+
+# --- Azure -------------------------------------------------------------------
+
+[providers.azure]
+billing_unit = "gibibyte"
+source = "https://azure.microsoft.com/pricing/details/bandwidth/"
+
+[providers.azure.default]
+# Internet egress from most zones, first paid tier.
+internet = "0.087"
+inter_cloud = "0.087"
+cross_region = "0.02"
+cross_az = "0.01"
+intra_region = "0.00"
+# NAT Gateway data processing.
+nat_processing = "0.045"
+
+[providers.azure.regions.southeastasia]
+internet = "0.12"
+
+[providers.azure.regions.brazilsouth]
+internet = "0.181"

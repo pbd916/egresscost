@@ -8,6 +8,8 @@
 
 pub mod prefix;
 pub mod resolver;
+pub mod table;
 
 pub use prefix::Prefix;
 pub use resolver::{Destination, NetMap, NetMapBuilder, Provider};
+pub use table::{decode, encode, Row, TableError, FORMAT_VERSION};
