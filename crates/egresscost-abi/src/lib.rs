@@ -44,18 +44,23 @@ impl Proto {
     }
 }
 
-/// Identifies a process across PID reuse.
+/// Identifies a process across PID reuse. **Userspace only.**
 ///
 /// A PID alone is not an identity: the kernel recycles them, and a long-running
 /// capture will see the same number belong to two different programs. Pairing
 /// it with the task's start time makes it unique for as long as anyone cares.
+///
+/// The start time is read from `/proc/<pid>/stat` by userspace, not by the
+/// kernel programs. Getting it in BPF would mean reading a field out of
+/// `task_struct`, and a field offset baked in at compile time is exactly the
+/// portability trap this design avoids: every kernel-side value here comes from
+/// a BPF helper or from the packet itself, so the programs load unchanged
+/// across kernel versions. The cost is bounded and stated: a PID recycled
+/// within a single poll interval can have at most that interval's bytes
+/// attributed to its predecessor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-#[repr(C)]
 pub struct ProcKey {
     pub tgid: u32,
-    /// Explicit padding. Present so the struct has no implicit hole: these
-    /// bytes are hashed as part of a BPF map key and must be initialised.
-    pub pad: u32,
     pub start_time_ns: u64,
 }
 
@@ -67,16 +72,19 @@ pub struct ProcKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(C)]
 pub struct FlowKey {
-    pub proc_key: ProcKey,
+    /// Thread group id, or zero when the bytes could not be attributed.
+    pub tgid: u32,
+    /// Explicit padding. Present so the struct has no implicit hole: these
+    /// bytes are hashed as part of a BPF map key and must be initialised.
+    pub pad: u32,
     pub cgroup_id: u64,
     /// Destination address. IPv4 occupies the first four bytes.
     pub daddr: [u8; 16],
     pub dport: u16,
     pub proto: u8,
     pub family: u8,
-    /// Explicit padding. Present so the struct has no implicit hole: these
-    /// bytes are hashed as part of a BPF map key and must be initialised.
-    pub pad: u32,
+    /// Trailing padding, as above.
+    pub pad2: u32,
 }
 
 /// Value of the in-kernel byte counter.
@@ -91,7 +99,9 @@ pub struct FlowStat {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(C)]
 pub struct SockOwner {
-    pub proc_key: ProcKey,
+    pub tgid: u32,
+    /// Explicit padding, as in [`FlowKey`].
+    pub pad: u32,
     pub cgroup_id: u64,
 }
 
@@ -148,7 +158,7 @@ impl FlowKey {
     /// counted; the totals stay right even when the attribution does not.
     #[must_use]
     pub const fn is_unattributed(&self) -> bool {
-        self.proc_key.tgid == 0
+        self.tgid == 0
     }
 }
 
@@ -177,12 +187,11 @@ impl ProcInfo {
 
 #[cfg(feature = "user")]
 mod pod {
-    use super::{FlowKey, FlowStat, ProcInfo, ProcKey, SockOwner};
+    use super::{FlowKey, FlowStat, ProcInfo, SockOwner};
 
     // SAFETY: every one of these is repr(C) plain old data with no padding
     // holes left uninitialised (explicit `_pad` fields cover them) and no
     // invalid bit patterns, which is exactly what aya::Pod requires.
-    unsafe impl aya::Pod for ProcKey {}
     unsafe impl aya::Pod for FlowKey {}
     unsafe impl aya::Pod for FlowStat {}
     unsafe impl aya::Pod for SockOwner {}
@@ -223,10 +232,7 @@ mod tests {
     fn a_zero_tgid_marks_bytes_we_could_not_attribute() {
         assert!(FlowKey::default().is_unattributed());
         let attributed = FlowKey {
-            proc_key: ProcKey {
-                tgid: 42,
-                ..Default::default()
-            },
+            tgid: 42,
             ..Default::default()
         };
         assert!(!attributed.is_unattributed());
@@ -238,12 +244,10 @@ mod tests {
         let a = ProcKey {
             tgid: 1234,
             start_time_ns: 1_000,
-            ..Default::default()
         };
         let b = ProcKey {
             tgid: 1234,
             start_time_ns: 2_000,
-            ..Default::default()
         };
         assert_ne!(a, b);
     }
@@ -283,13 +287,19 @@ mod tests {
         // aya::Pod reads these as raw bytes. An implicit padding hole would be
         // uninitialised memory in a hash key, making equal keys compare
         // unequal at random.
-        assert_eq!(core::mem::size_of::<ProcKey>(), 16);
         assert_eq!(core::mem::size_of::<FlowStat>(), 16);
-        assert_eq!(core::mem::size_of::<SockOwner>(), 24);
+        assert_eq!(core::mem::size_of::<SockOwner>(), 16);
         assert_eq!(core::mem::size_of::<ProcInfo>(), 24);
+        // tgid + pad + cgroup_id + daddr + dport + proto + family + pad
         assert_eq!(
             core::mem::size_of::<FlowKey>(),
-            core::mem::size_of::<ProcKey>() + 8 + 16 + 2 + 1 + 1 + 4
+            4 + 4 + 8 + 16 + 2 + 1 + 1 + 4
+        );
+        // Every kernel-side type must be a whole number of its own alignment,
+        // or the kernel and userspace disagree about the key length.
+        assert_eq!(
+            core::mem::size_of::<FlowKey>() % core::mem::align_of::<FlowKey>(),
+            0
         );
     }
 }
