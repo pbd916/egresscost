@@ -65,7 +65,7 @@ impl Prefix {
     }
 
     #[must_use]
-    pub const fn len(&self) -> u8 {
+    pub const fn prefix_len(&self) -> u8 {
         self.len
     }
 
@@ -137,7 +137,7 @@ mod tests {
     #[test]
     fn parses_an_ipv4_cidr() {
         let prefix = p("52.216.0.0/15");
-        assert_eq!(prefix.len(), 15);
+        assert_eq!(prefix.prefix_len(), 15);
     }
 
     #[test]

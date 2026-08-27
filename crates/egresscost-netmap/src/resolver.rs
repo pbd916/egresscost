@@ -13,6 +13,31 @@ pub enum Provider {
     Azure,
 }
 
+impl Provider {
+    /// Stable key used in price tables and JSON output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Aws => "aws",
+            Self::Gcp => "gcp",
+            Self::Azure => "azure",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "aws" => Some(Self::Aws),
+            "gcp" => Some(Self::Gcp),
+            "azure" => Some(Self::Azure),
+            _ => None,
+        }
+    }
+
+    /// Every provider, so callers can validate a table covers them all.
+    pub const ALL: [Self; 3] = [Self::Aws, Self::Gcp, Self::Azure];
+}
+
 /// What a destination address resolved to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Destination<'a> {
@@ -125,7 +150,7 @@ impl NetMapBuilder {
         let count = self.entries.len();
 
         for (prefix, entry) in self.entries {
-            let len = prefix.len() as usize;
+            let len = prefix.prefix_len() as usize;
             if prefix.is_ipv6() {
                 v6[len].insert(prefix.network_bits(), entry);
             } else {
@@ -222,6 +247,14 @@ mod tests {
 
     fn pfx(s: &str) -> Prefix {
         s.parse().expect("valid prefix")
+    }
+
+    #[test]
+    fn provider_keys_round_trip() {
+        for p in Provider::ALL {
+            assert_eq!(Provider::from_key(p.as_str()), Some(p));
+        }
+        assert_eq!(Provider::from_key("oracle"), None);
     }
 
     #[test]
