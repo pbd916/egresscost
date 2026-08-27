@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+egresscost-abi.workspace = true
 egresscost-netmap.workspace = true
 egresscost-pricing.workspace = true
 serde = { workspace = true }
