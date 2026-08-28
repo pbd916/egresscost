@@ -1,0 +1,210 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to a branch makes the previous run's answer irrelevant.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # A backtrace on a CI failure costs nothing and saves a round trip.
+  RUST_BACKTRACE: 1
+
+jobs:
+  format:
+    name: format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add rustfmt
+      - run: cargo fmt --all --check
+      - name: check the eBPF crate too
+        # It is its own workspace, so the command above does not reach it.
+        run: cargo fmt --manifest-path crates/egresscost-ebpf/Cargo.toml --check
+
+  lint:
+    name: clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: clippy, warnings are errors
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+  test:
+    name: test / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS is not a supported target for collection, but every pure crate
+        # must build and pass there: that is what keeps the cost model and the
+        # interface developable away from a Linux host.
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.os }}
+      - run: cargo test --workspace --all-features
+      - name: the shipped rate table must be usable
+        run: cargo run --quiet -p egresscost -- --provider aws --region us-east-1 prices
+
+  cross-compile:
+    name: cross-compile / ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+          - x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      # Type-checks the Linux-only eBPF loader for every architecture we ship,
+      # without needing a linker for each.
+      - run: cargo check --workspace --all-targets --target ${{ matrix.target }}
+
+  ebpf-check:
+    name: ebpf type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: nightly with rust-src
+        run: rustup toolchain install nightly --component rust-src --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/egresscost-ebpf
+      # Type-checking the kernel programs needs no bpf-linker, so this runs on
+      # every pull request. Actually linking and loading them is the kernel
+      # workflow's job.
+      - name: check the programs for the BPF target
+        run: |
+          cargo +nightly check \
+            --manifest-path crates/egresscost-ebpf/Cargo.toml \
+            --target bpfel-unknown-none \
+            -Zbuild-std=core
+
+  msrv:
+    name: msrv
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: read the declared minimum from Cargo.toml
+        id: msrv
+        run: |
+          version=$(grep -m1 '^rust-version' Cargo.toml | cut -d'"' -f2)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "declared MSRV: $version"
+      - run: rustup toolchain install ${{ steps.msrv.outputs.version }} --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv
+      - run: cargo +${{ steps.msrv.outputs.version }} check --workspace --all-targets
+
+  supply-chain:
+    name: licences and advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check all
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: coverage
+      - run: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
+      - name: summarise
+        run: cargo llvm-cov report --workspace --all-features --summary-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: lcov.info
+
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    env:
+      # A broken intra-doc link is a broken explanation.
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: docs
+      - run: cargo doc --workspace --no-deps --all-features
+
+  scripts:
+    name: shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y shellcheck
+          shellcheck scripts/*.sh
+      - name: every script is executable
+        run: |
+          for f in scripts/*.sh; do
+            test -x "$f" || { echo "$f is not executable"; exit 1; }
+          done
+
+  bench:
+    name: benchmarks build and run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bench
+      # Not a performance gate -- runner timings are too noisy for that. This
+      # only proves the benchmark still compiles and completes, so it cannot
+      # rot into something nobody can run when a number is actually needed.
+      - run: cargo bench -p egresscost --bench pipeline
+
+  prose:
+    name: spelling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: typos
+      # The tool rather than the action: the action only publishes a floating
+      # `master` ref, and a project that runs cargo-deny should not pull an
+      # unpinned third party into its own pipeline.
+      - run: cargo install typos-cli --locked
+      - run: typos
+
+  rates:
+    name: rate table freshness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rates
+      # Published prices move. A figure derived from a table this old should
+      # not be presented without someone having looked at it.
+      - run: cargo xtask check-prices --max-age-days 90

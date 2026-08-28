@@ -1,0 +1,11 @@
+[default.extend-words]
+# Not typos.
+"aya" = "aya"
+"ba" = "ba"
+
+[files]
+extend-exclude = [
+    "data/vendor/*",
+    "data/compiled/*",
+    "*.bin",
+]

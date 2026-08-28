@@ -1,0 +1,65 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/egresscost",
+    "crates/egresscost-abi",
+    "crates/egresscost-collect",
+    "crates/egresscost-core",
+    "crates/egresscost-netmap",
+    "crates/egresscost-pricing",
+    "xtask",
+]
+# egresscost-ebpf builds for the bpfel-unknown-none target with its own
+# toolchain and is therefore its own workspace. See crates/egresscost-ebpf.
+exclude = ["crates/egresscost-ebpf"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0 OR MIT"
+repository = "https://github.com/cbernet/egresscost"
+homepage = "https://github.com/cbernet/egresscost"
+authors = ["egresscost contributors"]
+
+[workspace.dependencies]
+egresscost-abi = { path = "crates/egresscost-abi", version = "0.1.0" }
+egresscost-collect = { path = "crates/egresscost-collect", version = "0.1.0" }
+egresscost-core = { path = "crates/egresscost-core", version = "0.1.0" }
+egresscost-netmap = { path = "crates/egresscost-netmap", version = "0.1.0" }
+egresscost-pricing = { path = "crates/egresscost-pricing", version = "0.1.0" }
+
+anyhow = "1.0"
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that fight readable numeric/domain code more than they help.
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+[profile.bench]
+debug = true

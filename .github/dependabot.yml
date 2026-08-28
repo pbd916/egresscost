@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # One pull request for the routine churn, so the interesting ones stand
+      # out on their own.
+      patch-and-minor:
+        update-types: [minor, patch]
+
+  # Its own workspace, so dependabot needs telling about it separately.
+  - package-ecosystem: cargo
+    directory: /crates/egresscost-ebpf
+    schedule:
+      interval: weekly
+      day: monday
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

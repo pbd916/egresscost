@@ -1,0 +1,53 @@
+[package]
+name = "egresscost"
+description = "ncdu for your cloud bill: per-process egress cost attribution with eBPF"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+default-run = "egresscost"
+
+[features]
+default = []
+# Embeds the compiled eBPF object in the binary so the shipped artefact is
+# self-contained. Release builds enable it; development builds leave it off so
+# `cargo check` does not need bpf-linker.
+embed-bpf = ["egresscost-collect/embed-bpf"]
+
+[[bin]]
+name = "egresscost"
+path = "src/main.rs"
+
+# A plain binary rather than a criterion harness: the numbers that matter here
+# are milliseconds-per-snapshot on realistic data, not nanosecond deltas, and
+# this keeps a heavyweight dev-dependency out of the tree.
+[[bench]]
+name = "pipeline"
+path = "benches/pipeline.rs"
+harness = false
+
+[dependencies]
+egresscost-abi.workspace = true
+egresscost-collect.workspace = true
+egresscost-core.workspace = true
+egresscost-netmap.workspace = true
+egresscost-pricing.workspace = true
+anyhow = { workspace = true }
+clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+crossterm = "0.28"
+ratatui = "0.29"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+insta = { version = "1.41", features = ["json"] }
+tempfile = "3"
+
+[lints]
+workspace = true

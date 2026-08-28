@@ -1,0 +1,102 @@
+name: data
+
+# The cloud IP-range files are build inputs, not repository contents: a few
+# megabytes that change weekly. What this workflow protects is the thing that
+# breaks quietly -- a provider changing the shape of their JSON, or a rate table
+# quietly ageing past the point where its numbers mean anything.
+
+on:
+  schedule:
+    # Weekly, on Monday morning UTC.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'xtask/**'
+      - 'data/**'
+      - '.github/workflows/data.yml'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  upstream:
+    name: upstream range files still parse
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+
+      # Fetches AWS and GCP from their stable endpoints and compiles the table.
+      # Azure has no stable URL for its weekly file, so it is absent here and
+      # the compile is told to accept that.
+      - name: fetch and compile
+        run: cargo xtask fetch-data --allow-missing-azure
+
+      - name: the compiled table must be plausible
+        run: |
+          ls -l data/compiled/ranges.bin
+          # A table this small means a fetch returned an error page that
+          # happened to parse. xtask already refuses it; this is belt and
+          # braces against a change that removes that check.
+          size=$(stat -c%s data/compiled/ranges.bin)
+          echo "compiled table is $size bytes"
+          test "$size" -gt 100000
+
+      - name: a binary built against real ranges resolves real addresses
+        run: |
+          cargo build -p egresscost
+          ./target/debug/egresscost --provider aws --region us-east-1 prices \
+            | tee /tmp/prices.txt
+          grep -qv "no ranges loaded" /tmp/prices.txt
+
+  rates:
+    name: rate table age
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rates
+
+      - name: check
+        id: check
+        continue-on-error: true
+        run: cargo xtask check-prices --max-age-days 90
+
+      # Prices live on marketing pages whose markup changes, and AWS's Price
+      # List API needs credentials this tool deliberately does not ask for.
+      # Scraping them unattended is how a tool starts quietly reporting wrong
+      # money, so a stale table opens an issue for a person instead.
+      - name: ask a human to refresh the table
+        if: steps.check.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Rate table is over 90 days old';
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'pricing',
+            });
+            if (existing.data.some(issue => issue.title === title)) {
+              core.info('an issue is already open');
+              return;
+            }
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              labels: ['pricing'],
+              body: [
+                '`data/pricing/prices.toml` is more than 90 days old.',
+                '',
+                'Every provider section carries a `source` URL. Check each one,',
+                'update any rate that moved, and set `meta.retrieved` to today.',
+                '',
+                'These are list prices. If your organisation has negotiated',
+                'rates, they belong in your own file passed with `--prices`,',
+                'not here.',
+              ].join('\n'),
+            });

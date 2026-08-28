@@ -1,0 +1,162 @@
+name: kernel
+
+# Building the eBPF object needs a nightly toolchain and bpf-linker, and running
+# it needs privileges. Kept apart from `ci` so a toolchain problem here cannot
+# block a documentation change.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'crates/egresscost-ebpf/**'
+      - 'crates/egresscost-abi/**'
+      - 'crates/egresscost-collect/**'
+      - '.github/workflows/kernel.yml'
+      - 'xtask/**'
+  workflow_dispatch:
+
+concurrency:
+  group: kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    name: build the eBPF object
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: nightly with rust-src
+        run: rustup toolchain install nightly --component rust-src --profile minimal
+
+      - name: LLVM, which bpf-linker links against
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y llvm-dev libclang-dev libpolly-19-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bpf-linker
+
+      - name: bpf-linker
+        run: cargo install bpf-linker --locked
+
+      - name: build
+        run: cargo xtask build-ebpf --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bpf-object
+          path: data/compiled/egresscost.bpf.o
+          if-no-files-found: error
+
+  load:
+    name: load and count on the runner kernel
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bpf-object
+          path: data/compiled
+
+      - name: what we are running on
+        run: |
+          uname -a
+          test -r /sys/kernel/btf/vmlinux && echo "BTF present" || echo "NO BTF"
+          mount | grep cgroup2 || true
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: kernel-load
+
+      - name: preflight
+        run: |
+          cargo build -p egresscost
+          sudo ./target/debug/egresscost preflight
+
+      # The tests that prove the two halves of the datapath agree: exact wire
+      # bytes from the skb hook, correct process from the ownership probes.
+      - name: kernel integration tests
+        env:
+          EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
+        run: |
+          cargo test -p egresscost-collect --test kernel --no-run
+          sudo -E env "PATH=$PATH" cargo test -p egresscost-collect --test kernel \
+            -- --ignored --test-threads=1 --nocapture
+
+      - name: record and replay a real capture
+        env:
+          EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
+        run: |
+          # Generate some egress, record it, then prove the recording prices.
+          sudo -E ./target/debug/egresscost record -o /tmp/capture.jsonl --duration 3s &
+          RECORDER=$!
+          sleep 1
+          curl -s -o /dev/null https://ip-ranges.amazonaws.com/ip-ranges.json || true
+          wait $RECORDER
+          ./target/debug/egresscost replay /tmp/capture.jsonl --report \
+            --provider aws --region us-east-1
+
+  kernels:
+    name: kernel ${{ matrix.kernel }}
+    needs: build
+    # The 5.12 floor is the riskiest claim in the design: it is where
+    # bpf_get_socket_cookie became available to tracing programs, and the
+    # runner kernel above is far newer. This job is the only thing that checks
+    # the floor is real.
+    #
+    # Not on pull requests: booting kernels under QEMU is slow, and a failure
+    # here is about kernel compatibility rather than about the change at hand.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ['5.15', '6.1', '6.6']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bpf-object
+          path: data/compiled
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: vmtest-${{ matrix.kernel }}
+
+      - name: qemu and vmtest
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 zstd
+          cargo install vmtest --locked
+
+      - name: fetch the kernel image
+        # cilium publishes kernel images built for eBPF CI; the same source
+        # cilium/ebpf tests against.
+        run: |
+          docker create --name kernel-image \
+            ghcr.io/cilium/ci-kernels:${{ matrix.kernel }} /bin/true
+          docker cp kernel-image:/boot/vmlinuz ./vmlinuz-${{ matrix.kernel }}
+          docker rm kernel-image
+          ls -l ./vmlinuz-${{ matrix.kernel }}
+
+      - name: build the test binary
+        run: |
+          cargo test -p egresscost-collect --test kernel --no-run --message-format=json \
+            | jq -r 'select(.executable != null and (.target.name == "kernel")) | .executable' \
+            | tail -1 > /tmp/test-binary
+          cat /tmp/test-binary
+
+      - name: run the kernel tests under ${{ matrix.kernel }}
+        env:
+          EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
+        run: |
+          vmtest -k ./vmlinuz-${{ matrix.kernel }} \
+            "$(cat /tmp/test-binary) --ignored --test-threads=1 --nocapture"

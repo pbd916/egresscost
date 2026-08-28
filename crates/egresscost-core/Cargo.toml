@@ -1,0 +1,21 @@
+[package]
+name = "egresscost-core"
+description = "Domain model and aggregation tree for egresscost"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+egresscost-abi.workspace = true
+egresscost-netmap.workspace = true
+egresscost-pricing.workspace = true
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = "1.5"
+
+[lints]
+workspace = true

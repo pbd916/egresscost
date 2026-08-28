@@ -1,0 +1,24 @@
+[package]
+name = "egresscost-abi"
+description = "repr(C) types shared between the egresscost eBPF programs and userspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# Enables the userspace-only `aya::Pod` impls. Never enable for the BPF target.
+# Has no effect off Linux, where aya does not build and there is nothing to
+# load programs into anyway.
+user = ["dep:aya"]
+
+# aya is Linux-only, so the dependency is target-gated rather than merely
+# optional. Without this, `--all-features` on a Mac tries to compile a netlink
+# client against Darwin's libc.
+[target.'cfg(target_os = "linux")'.dependencies]
+aya = { version = "0.13", optional = true }
+
+[lints]
+workspace = true

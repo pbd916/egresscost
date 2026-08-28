@@ -1,0 +1,35 @@
+[package]
+name = "egresscost-ebpf"
+description = "Kernel-side eBPF programs for egresscost"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# This crate builds for bpfel-unknown-none with a pinned nightly toolchain, so
+# it is its own workspace rather than a member of the host workspace.
+[workspace]
+
+[dependencies]
+aya-ebpf = "0.1"
+egresscost-abi = { path = "../egresscost-abi", default-features = false }
+
+[[bin]]
+name = "egresscost"
+path = "src/main.rs"
+
+[profile.dev]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+lto = true
+panic = "abort"
+incremental = false
+codegen-units = 1
+rpath = false
+
+[profile.release]
+lto = true
+panic = "abort"
+codegen-units = 1

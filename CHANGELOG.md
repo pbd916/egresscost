@@ -1,0 +1,51 @@
+# Changelog
+
+Notable changes to egresscost. Kept by hand, because a generated list of commit
+subjects is not a changelog.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Per-process egress attribution using two cooperating eBPF programs joined by
+  socket cookie: `cgroup_skb/egress` counts wire bytes, `fentry` probes in
+  process context record socket ownership. The join happens in the kernel, so
+  the byte counter is keyed by process rather than by socket.
+- Cost model covering intra-AZ, cross-AZ, intra-region, cross-region, internet
+  and inter-cloud paths, plus NAT Gateway processing as a separate component.
+- Destination resolution for AWS, GCP and Azure by longest-prefix match against
+  a compiled table.
+- Interactive ncdu-style view with five pivots, filtering, freeze and export.
+- One-shot reports in table, JSON and CSV.
+- Record and replay: a versioned JSON Lines capture, so a recording can be
+  priced and inspected on any operating system.
+- `preflight`, which turns every startup failure into a sentence with a remedy.
+- `prices`, which shows the loaded rates and where each came from.
+
+### Known gaps
+
+Listed because a first release that hides these is not honest.
+
+- **The eBPF datapath has not been run against a real kernel.** The programs
+  type-check and lint clean for `bpfel-unknown-none`; they have never been
+  linked or loaded. See the `kernel` workflow.
+- **Kernel-side overhead is unmeasured.** `scripts/bench-overhead.sh` exists to
+  measure it and has not been run.
+- **Kubernetes enrichment is not implemented.** Container IDs are read from
+  `/proc/<pid>/cgroup`, but nothing resolves them to pod or container names, so
+  the pod pivot shows `(not in a pod)` on a live host.
+- **Rates are transcribed list prices**, each with a source URL and a retrieval
+  date, but not individually verified against the live pages.
+
+## Notes on versioning
+
+The two formats that outlive a release are versioned independently of it:
+
+- `CAPTURE_VERSION` in `egresscost-collect::capture`, for recordings.
+- `FORMAT_VERSION` in `egresscost-netmap::table`, for the compiled prefix table.
+
+Either changing is a breaking change for the artefacts people already have, and
+is called out here regardless of what the crate version does.
