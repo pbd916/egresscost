@@ -136,7 +136,7 @@ jobs:
       - run: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
       - name: summarise
         run: cargo llvm-cov report --workspace --all-features --summary-only
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: lcov.info
