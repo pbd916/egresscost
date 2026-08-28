@@ -20,6 +20,9 @@ pub struct Aggregator {
     flows: HashMap<FlowId, FlowTotals>,
     processes: HashMap<ProcKey, ProcessMeta>,
     stats: KernelStats,
+    /// Kernel counters are cumulative since the programs loaded, so a reset
+    /// records where they stood and everything after is measured from there.
+    stats_baseline: KernelStats,
 }
 
 /// Cached per-flow totals.
@@ -60,11 +63,37 @@ impl Aggregator {
         self.stats = stats;
     }
 
+    /// Kernel counters measured from the last reset.
+    ///
+    /// Saturating, because the programs can be reloaded underneath us and the
+    /// counters restart from zero; a wrapped subtraction there would report an
+    /// astronomical gap.
+    fn stats_since_reset(&self) -> KernelStats {
+        KernelStats {
+            unattributed_packets: self
+                .stats
+                .unattributed_packets
+                .saturating_sub(self.stats_baseline.unattributed_packets),
+            unattributed_bytes: self
+                .stats
+                .unattributed_bytes
+                .saturating_sub(self.stats_baseline.unattributed_bytes),
+            flow_map_full: self
+                .stats
+                .flow_map_full
+                .saturating_sub(self.stats_baseline.flow_map_full),
+            unsupported_proto: self
+                .stats
+                .unsupported_proto
+                .saturating_sub(self.stats_baseline.unsupported_proto),
+        }
+    }
+
     /// Forgets everything. Bound to the `r` key so an operator can watch the
     /// effect of a change without restarting.
     pub fn reset(&mut self) {
         self.flows.clear();
-        self.stats = KernelStats::default();
+        self.stats_baseline = self.stats;
     }
 
     #[must_use]
@@ -135,18 +164,35 @@ impl Aggregator {
             warnings.push(Warning::NoHostIdentity);
         }
 
-        if totals.unattributed_bytes > 0 && totals.bytes > 0 {
-            let share =
-                (u128::from(totals.unattributed_bytes) * 100 / u128::from(totals.bytes)) as u8;
+        let stats = self.stats_since_reset();
+
+        // Two sources for the same quantity. The tgid-0 rows are what survived
+        // into the tree; the kernel counter is what actually happened, and an
+        // LRU eviction is exactly the case where the two differ.
+        //
+        // Whatever the kernel counted beyond those rows never became a row at
+        // all, so it is missing from the totals as well: it has to be added to
+        // both sides of the share, not just the numerator.
+        let evicted = stats
+            .unattributed_bytes
+            .saturating_sub(totals.unattributed_bytes);
+        let unattributed = totals.unattributed_bytes.saturating_add(evicted);
+        if unattributed > 0 {
+            let seen = totals.bytes.saturating_add(evicted);
+            let share = if seen == 0 {
+                0
+            } else {
+                u8::try_from(u128::from(unattributed) * 100 / u128::from(seen)).unwrap_or(100)
+            };
             warnings.push(Warning::UnattributedBytes {
-                bytes: totals.unattributed_bytes,
+                bytes: unattributed,
                 share_percent: share,
             });
         }
 
-        if self.stats.flow_map_full > 0 {
+        if stats.flow_map_full > 0 {
             warnings.push(Warning::FlowMapFull {
-                events: self.stats.flow_map_full,
+                events: stats.flow_map_full,
             });
         }
 
@@ -453,7 +499,6 @@ nat_processing = "0.045"
         ProcKey {
             tgid,
             start_time_ns: u64::from(tgid) * 1_000,
-            ..Default::default()
         }
     }
 
@@ -534,7 +579,6 @@ nat_processing = "0.045"
             proc: ProcKey {
                 tgid: 100,
                 start_time_ns: 1,
-                ..Default::default()
             },
             ..flow(100, "203.0.113.9")
         };
@@ -542,7 +586,6 @@ nat_processing = "0.045"
             proc: ProcKey {
                 tgid: 100,
                 start_time_ns: 999,
-                ..Default::default()
             },
             ..flow(100, "203.0.113.9")
         };
@@ -852,6 +895,91 @@ nat_processing = "0.045"
             "warnings were {:?}",
             snap.warnings
         );
+    }
+
+    #[test]
+    fn the_kernel_counter_raises_the_warning_when_it_exceeds_what_survived() {
+        // The kernel counts every unattributable packet. The tgid-0 rows that
+        // carry them can be evicted from an LRU map, so trusting only the rows
+        // would let the gap go quiet exactly when it is largest.
+        let mut agg = Aggregator::new();
+        agg.record_stats(KernelStats {
+            unattributed_bytes: 4 * GIB,
+            unattributed_packets: 4_000,
+            ..Default::default()
+        });
+        agg.ingest(delta(flow(1, "203.0.113.9"), 4 * GIB));
+
+        let f = Fixture::new(false);
+        let snap = f.snapshot(&agg, &Pivot::by_process());
+        let warning = snap
+            .warnings
+            .iter()
+            .find_map(|w| match w {
+                Warning::UnattributedBytes {
+                    bytes,
+                    share_percent,
+                } => Some((*bytes, *share_percent)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("expected an unattributed warning, got {:?}", snap.warnings));
+        assert_eq!(warning.0, 4 * GIB);
+        assert_eq!(warning.1, 50, "4 GiB unattributed out of 8 GiB seen");
+    }
+
+    #[test]
+    fn resetting_forgets_the_kernel_counters_too() {
+        // Kernel counters are cumulative since the programs loaded. After a
+        // reset, reporting them unchanged would show a gap that predates the
+        // measurement on screen.
+        let mut agg = Aggregator::new();
+        agg.record_stats(KernelStats {
+            unattributed_bytes: 8 * GIB,
+            flow_map_full: 5,
+            ..Default::default()
+        });
+        agg.reset();
+        agg.record_stats(KernelStats {
+            unattributed_bytes: 8 * GIB,
+            flow_map_full: 5,
+            ..Default::default()
+        });
+        agg.ingest(delta(flow(1, "203.0.113.9"), GIB));
+
+        let f = Fixture::new(false);
+        let snap = f.snapshot(&agg, &Pivot::by_process());
+        assert!(
+            snap.warnings.is_empty(),
+            "counters from before the reset must not be reported: {:?}",
+            snap.warnings
+        );
+    }
+
+    #[test]
+    fn a_kernel_counter_that_goes_backwards_does_not_underflow() {
+        // The programs can be reloaded underneath us, restarting the counters.
+        let mut agg = Aggregator::new();
+        agg.record_stats(KernelStats {
+            unattributed_bytes: 8 * GIB,
+            flow_map_full: 9,
+            ..Default::default()
+        });
+        agg.reset();
+        agg.record_stats(KernelStats {
+            unattributed_bytes: GIB,
+            flow_map_full: 1,
+            ..Default::default()
+        });
+        agg.ingest(delta(flow(1, "203.0.113.9"), GIB));
+
+        let f = Fixture::new(false);
+        let snap = f.snapshot(&agg, &Pivot::by_process());
+        // Whatever it decides, it must not panic or report a nonsense figure.
+        for warning in &snap.warnings {
+            if let Warning::UnattributedBytes { share_percent, .. } = warning {
+                assert!(*share_percent <= 100, "share was {share_percent}%");
+            }
+        }
     }
 
     #[test]

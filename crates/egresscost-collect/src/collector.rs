@@ -32,6 +32,17 @@ pub trait Collector {
     fn poll(&mut self) -> Result<Poll, CollectError>;
 
     fn info(&self) -> CollectorInfo;
+
+    /// How much *observed* time the polls so far cover, when that differs from
+    /// how long the caller has been watching.
+    ///
+    /// A live backend returns `None`: wall-clock is the right clock, because
+    /// the bytes are arriving now. A replay returns the capture's own time, so
+    /// replaying a ten-minute recording in a second still reports the rates
+    /// that were recorded rather than rates six hundred times too large.
+    fn observed_duration(&self) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 /// Reason a poll failed.

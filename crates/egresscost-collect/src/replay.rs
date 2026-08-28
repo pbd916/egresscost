@@ -79,6 +79,10 @@ impl Collector for ReplayCollector {
             exact_bytes: self.header.collector == "ebpf",
         }
     }
+
+    fn observed_duration(&self) -> Option<Duration> {
+        Some(self.last_elapsed)
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +163,24 @@ mod tests {
         r.poll().unwrap();
         r.poll().unwrap();
         assert_eq!(r.elapsed(), Duration::from_millis(500));
+    }
+
+    #[test]
+    fn a_replay_reports_capture_time_through_the_trait() {
+        // The interactive view reads this rather than a wall clock. Getting it
+        // wrong scales every rate on screen by how fast the file is read.
+        let buf = capture(3);
+        let mut r = open(&buf);
+        assert_eq!(r.observed_duration(), Some(Duration::ZERO));
+        r.poll().unwrap();
+        r.poll().unwrap();
+        assert_eq!(r.observed_duration(), Some(Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn a_live_backend_has_no_observed_duration_of_its_own() {
+        use crate::mock::MockCollector;
+        assert_eq!(MockCollector::new(Vec::new()).observed_duration(), None);
     }
 
     #[test]

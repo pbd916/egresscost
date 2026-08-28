@@ -35,13 +35,13 @@
 #![allow(clippy::pedantic)]
 
 use aya_ebpf::bindings::{BPF_ANY, BPF_NOEXIST};
-use aya_ebpf::helpers::{bpf_get_current_cgroup_id, bpf_get_current_comm, bpf_get_current_pid_tgid};
+use aya_ebpf::helpers::{
+    bpf_get_current_cgroup_id, bpf_get_current_comm, bpf_get_current_pid_tgid,
+};
 use aya_ebpf::macros::{cgroup_skb, fentry, map};
 use aya_ebpf::maps::{LruHashMap, LruPerCpuHashMap, PerCpuArray};
 use aya_ebpf::programs::{FEntryContext, SkBuffContext};
-use egresscost_abi::{
-    stat, FlowKey, FlowStat, ProcInfo, SockOwner, AF_INET, AF_INET6, COMM_LEN,
-};
+use egresscost_abi::{stat, FlowKey, FlowStat, ProcInfo, SockOwner, AF_INET, AF_INET6, COMM_LEN};
 
 /// Verdict meaning "let the packet through". This program only counts; it must
 /// never drop traffic, so this is the only value it ever returns.
@@ -185,9 +185,11 @@ fn count(ctx: &SkBuffContext, peer: &Peer, owner: SockOwner) -> Result<(), ()> {
 
     let bytes = u64::from(ctx.len());
 
-    // Per-CPU map, so this read-modify-write cannot race another CPU and needs
-    // no atomics.
     if let Some(stat) = FLOW_BYTES.get_ptr_mut(&key) {
+        // SAFETY: the pointer comes from a successful lookup in a per-CPU map,
+        // so it is valid and points at this CPU's own slot. Nothing else can
+        // hold it concurrently, which is why this read-modify-write needs no
+        // atomics.
         unsafe {
             (*stat).bytes = (*stat).bytes.wrapping_add(bytes);
             (*stat).packets = (*stat).packets.wrapping_add(1);
@@ -208,6 +210,9 @@ fn lookup_owner(ctx: &SkBuffContext) -> Option<SockOwner> {
     if cookie == 0 {
         return None;
     }
+    // SAFETY: `get` hands back a reference into map memory that stays valid for
+    // the length of this program run; it is copied out immediately rather than
+    // held.
     unsafe { SOCK_OWNER.get(&cookie).copied() }
 }
 
@@ -280,6 +285,8 @@ fn claim(sk: *const core::ffi::c_void) {
 /// -- a socket that already has a name recorded -- costs a failed insert rather
 /// than a `bpf_get_current_comm` on every single send.
 fn remember_name(tgid: u32) {
+    // SAFETY: as in `lookup_owner` -- a reference into map memory, valid for
+    // this program run and not held beyond the test below.
     if unsafe { PROC_INFO.get(&tgid) }.is_some() {
         return;
     }

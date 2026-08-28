@@ -185,7 +185,7 @@ impl ProcInfo {
     }
 }
 
-#[cfg(feature = "user")]
+#[cfg(all(feature = "user", target_os = "linux"))]
 mod pod {
     use super::{FlowKey, FlowStat, ProcInfo, SockOwner};
 

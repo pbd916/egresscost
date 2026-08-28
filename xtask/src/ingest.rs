@@ -18,8 +18,9 @@ pub struct AwsRanges {
     #[serde(default)]
     pub ipv6_prefixes: Vec<AwsV6>,
     /// Upstream publication date, carried through so the build log records
-    /// which vintage of the range file the table was compiled from.
-    #[serde(default)]
+    /// which vintage of the range file the table was compiled from. AWS spells
+    /// it in camel case while the rest of the document is snake case.
+    #[serde(default, rename = "createDate")]
     pub create_date: String,
 }
 

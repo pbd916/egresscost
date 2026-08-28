@@ -411,21 +411,23 @@ pub enum LoadError {
     NoOwnershipProbes,
 }
 
-/// The compiled eBPF object.
+/// The compiled eBPF object, when it was built into this binary.
 ///
-/// Embedded when built with the `embed-bpf` feature, which release builds use so
-/// the shipped binary is self-contained. Without it the object is loaded from
-/// disk, which keeps the ordinary development build free of a `bpf-linker`
-/// dependency.
-#[cfg(feature = "embed-bpf")]
-pub fn embedded_object() -> Option<&'static [u8]> {
-    Some(aya::include_bytes_aligned!(env!("EGRESSCOST_BPF_OBJECT")))
-}
-
-#[cfg(not(feature = "embed-bpf"))]
+/// Release builds enable the `embed-bpf` feature so the shipped artefact is
+/// self-contained. Development builds leave it off, which keeps `cargo check`
+/// free of a `bpf-linker` dependency, and the object is loaded from disk.
+///
+/// The build script always writes something at the include site -- the real
+/// object, or nothing at all -- so this compiles either way and reports an
+/// empty placeholder as "not embedded" rather than as a zero-length program.
 #[must_use]
 pub fn embedded_object() -> Option<&'static [u8]> {
-    None
+    static OBJECT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/egresscost.bpf.o"));
+    if OBJECT.is_empty() {
+        None
+    } else {
+        Some(OBJECT)
+    }
 }
 
 /// Where the object is looked for when it is not embedded.
