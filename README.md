@@ -1,6 +1,6 @@
 # egresscost
 
-**ncdu for your cloud bill.** Attributes network egress cost to individual
+**Cloud bill analysis.** Attributes network egress cost to individual
 processes, in real time, on Linux, using eBPF.
 
 ```text

@@ -24,7 +24,7 @@ jobs:
     name: upstream range files still parse
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
 
       # Fetches AWS and GCP from their stable endpoints and compiles the table.
@@ -54,7 +54,7 @@ jobs:
     name: rate table age
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
         with:
           key: rates
@@ -70,7 +70,7 @@ jobs:
       # money, so a stale table opens an issue for a person instead.
       - name: ask a human to refresh the table
         if: steps.check.outcome == 'failure'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const title = 'Rate table is over 90 days old';
