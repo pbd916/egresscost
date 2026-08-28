@@ -1,0 +1,51 @@
+# cargo-deny: what we are willing to ship.
+
+[graph]
+# Only the platforms egresscost is built for. Checking others would flag
+# advisories in dependencies we never compile.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
+all-features = true
+
+[advisories]
+version = 2
+# No exceptions. A tool that runs with CAP_BPF on production hosts does not get
+# to carry a known-vulnerable dependency because the fix was inconvenient.
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+# Permissive only. Anything copyleft in a statically linked binary changes what
+# the people running it are obliged to do.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Nothing here yet. When something is added, the comment explains why rather
+# than only what.
+deny = []
+skip = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -1,0 +1,130 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build, for a dry run'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            packages: musl-tools
+          - target: aarch64-unknown-linux-musl
+            packages: musl-tools gcc-aarch64-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchains
+        run: |
+          rustup target add ${{ matrix.target }}
+          rustup toolchain install nightly --component rust-src --profile minimal
+
+      - name: build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            ${{ matrix.packages }} llvm-dev libclang-dev libpolly-19-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: bpf-linker
+        run: cargo install bpf-linker --locked
+
+      # A released binary must be self-contained: the kernel programs and the
+      # cloud IP ranges are both compiled in, so there is nothing to install
+      # alongside it and nothing to fetch at run time.
+      - name: build the eBPF object
+        run: cargo xtask build-ebpf --release
+
+      - name: fetch and compile the cloud IP ranges
+        run: cargo xtask fetch-data --allow-missing-azure
+
+      - name: build
+        env:
+          EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          cargo build --release --locked \
+            --package egresscost \
+            --features embed-bpf \
+            --target ${{ matrix.target }}
+
+      - name: package
+        id: package
+        run: |
+          version="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
+          name="egresscost-${version}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/egresscost" "dist/$name/"
+          cp README.md LICENSE-APACHE LICENSE-MIT "dist/$name/" 2>/dev/null || true
+          cp data/pricing/prices.toml "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          echo "archive=dist/$name.tar.gz" >> "$GITHUB_OUTPUT"
+
+      - name: the packaged binary runs
+        # A release that cannot print its own version is not a release. Only
+        # meaningful for the native architecture.
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: ./target/${{ matrix.target }}/release/egresscost --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+
+  publish:
+    name: publish
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.sha256
+          generate_release_notes: true
+          body: |
+            Static binaries with the eBPF programs and the cloud IP ranges
+            compiled in. Nothing to install alongside them.
+
+            **Kernel 5.12 or newer**, cgroup v2, and BTF. Run
+            `egresscost preflight` first if unsure.
+
+            Prefer capabilities to root:
+
+            ```
+            sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep ./egresscost
+            ```
+
+            Rates in `prices.toml` are published list prices, retrieved on the
+            date in the file. If you have negotiated rates, copy it, edit it,
+            and pass `--prices`.
