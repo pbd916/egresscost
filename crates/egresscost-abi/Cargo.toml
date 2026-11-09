@@ -18,7 +18,7 @@ user = ["dep:aya"]
 # optional. Without this, `--all-features` on a Mac tries to compile a netlink
 # client against Darwin's libc.
 [target.'cfg(target_os = "linux")'.dependencies]
-aya = { version = "0.14", optional = true }
+aya = { version = "0.16", optional = true }
 
 [lints]
 workspace = true

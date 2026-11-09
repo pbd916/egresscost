@@ -21,7 +21,7 @@ tracing = { workspace = true }
 # the crate still builds and still offers the replay and mock backends, which is
 # what makes TUI and pricing development possible on macOS.
 [target.'cfg(target_os = "linux")'.dependencies]
-aya = "0.14"
+aya = "0.16"
 egresscost-abi = { workspace = true, features = ["user"] }
 libc = "0.2"
 
