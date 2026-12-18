@@ -262,8 +262,7 @@ impl EbpfCollector {
             }
             let mut meta =
                 procfs::read_process(&self.config.proc_path, key.tgid, self.config.max_cmdline)
-                    .map(|d| d.meta)
-                    .unwrap_or_default();
+                    .map_or_default(|d| d.meta);
 
             // The kernel captured the name while the process was alive, so it
             // survives a process that exited before this poll.
