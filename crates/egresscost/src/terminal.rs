@@ -110,32 +110,34 @@ pub fn watch(mut collector: Box<dyn Collector>, setup: &Setup, common: &Common) 
     let mut last_poll = Instant::now()
         .checked_sub(interval)
         .unwrap_or_else(Instant::now);
-    let mut frozen_snapshot = None;
+    let mut snapshot = None;
+    // Whether a poll or a new grouping changed what the snapshot would show.
+    let mut stale = true;
 
     loop {
         if last_poll.elapsed() >= interval {
             let poll = collector.poll().context("reading from the collector")?;
             app::absorb_poll(&mut aggregator, poll);
             last_poll = Instant::now();
+            stale = true;
         }
 
-        // A replay reports the capture's own elapsed time; a live backend has
-        // none of its own, and wall-clock since the last reset is right.
-        let elapsed = collector
-            .observed_duration()
-            .unwrap_or_else(|| started.elapsed());
-        let live = app::take_snapshot(&aggregator, setup, &ui.pivot(), elapsed);
-
-        // Freezing keeps the numbers still while collection continues, so a row
-        // can be read without it moving underneath the cursor.
-        if ui.is_frozen() {
-            if frozen_snapshot.is_none() {
-                frozen_snapshot = Some(live.clone());
-            }
-        } else {
-            frozen_snapshot = None;
+        // Pricing every flow is the costly step, so it runs when something
+        // changed, not on every wake-up. Freezing keeps the numbers still while
+        // collection continues, so a row can be read without it moving
+        // underneath the cursor.
+        if stale && !ui.is_frozen() {
+            snapshot = None;
         }
-        let shown = frozen_snapshot.as_ref().unwrap_or(&live);
+        let shown: &_ = snapshot.get_or_insert_with(|| {
+            stale = false;
+            // A replay reports the capture's own elapsed time; a live backend
+            // has none of its own, and wall-clock since the last reset is right.
+            let elapsed = collector
+                .observed_duration()
+                .unwrap_or_else(|| started.elapsed());
+            app::take_snapshot(&aggregator, setup, &ui.pivot(), elapsed)
+        });
 
         ui.prune(shown);
         terminal
@@ -152,12 +154,13 @@ pub fn watch(mut collector: Box<dyn Collector>, setup: &Setup, common: &Common) 
         if event::poll(wait).context("waiting for input")? {
             if let Event::Key(key) = event::read().context("reading input")? {
                 if let Some(key) = translate(key) {
+                    let grouping = ui.pivot_name();
                     match ui.on_key(key, shown) {
                         Action::Quit => break,
                         Action::Reset => {
                             aggregator.reset();
                             started = Instant::now();
-                            frozen_snapshot = None;
+                            snapshot = None;
                             ui.status = Some("counters reset".into());
                         }
                         Action::Export => {
@@ -168,6 +171,7 @@ pub fn watch(mut collector: Box<dyn Collector>, setup: &Setup, common: &Common) 
                         }
                         Action::None => {}
                     }
+                    stale |= ui.pivot_name() != grouping;
                 }
             }
         }
