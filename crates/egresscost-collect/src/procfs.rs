@@ -152,11 +152,10 @@ pub fn parse_container_id(cgroup: &str) -> Option<String> {
 /// exceptional: a short-lived process can exit between being seen on a packet
 /// and being looked up.
 #[must_use]
-pub fn read_process(proc_root: &Path, tgid: u32, max_cmdline: usize) -> Option<ProcessDetail> {
+pub fn read_process(proc_root: &Path, tgid: u32, max_cmdline: usize) -> Option<ProcessMeta> {
     let dir = proc_root.join(tgid.to_string());
     let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
 
-    let start_time_ticks = parse_start_time(&stat)?;
     let comm = parse_comm(&stat).map(str::to_owned);
     let cmdline = std::fs::read(dir.join("cmdline"))
         .ok()
@@ -170,22 +169,11 @@ pub fn read_process(proc_root: &Path, tgid: u32, max_cmdline: usize) -> Option<P
             pod: None,
         });
 
-    Some(ProcessDetail {
-        start_time_ticks,
-        meta: ProcessMeta {
-            comm,
-            cmdline,
-            container,
-        },
+    Some(ProcessMeta {
+        comm,
+        cmdline,
+        container,
     })
-}
-
-/// What [`read_process`] found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProcessDetail {
-    /// Start time in clock ticks since boot, as `/proc` reports it.
-    pub start_time_ticks: u64,
-    pub meta: ProcessMeta,
 }
 
 #[cfg(test)]
