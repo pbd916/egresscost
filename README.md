@@ -72,35 +72,31 @@ WHAT                                    BYTES     SHARE     COST
 
 ## Why
 
-`nethogs` and `iftop` show bytes per process and nothing about money. Cost
-Explorer and Kubecost show money a day late, per account, with no idea which
-process caused it. To find out which process on a host costs what, you would
-have to line up a bill with a graph by hand.
-
-Egress is the line of the bill that people predict worst: it has no quota, it is
-invisible in development, and the surprise arrives weeks later.
+`nethogs` and `iftop` show bytes per process, not what they cost. Cost
+Explorer and Kubecost show cost a day late, per account, not per process.
+Egress is the line of the bill people predict worst: it has no quota, it is
+invisible in development, and the surprise comes weeks later.
 
 ## What the numbers mean
 
-- **Bytes are wire bytes,** for every IP protocol: headers and retransmits
-  included, and the headers of every segment a large send is cut into.
-  Ethernet framing excluded. They are counted at the cgroup v2 egress hook, so
-  `sendfile()` traffic is counted too.
-- **No byte is lost without a warning.** A packet that cannot be tied to a
-  process is still counted, in an `(unattributed)` row. If the kernel's flow
-  map fills up, a warning says how many bytes the totals are missing.
-- **Prices are list prices**, with the date and source in
-  [`data/pricing/prices.toml`](data/pricing/prices.toml). Your organisation
-  probably pays less: copy the file, put your rates in it, pass `--prices`.
-- **Always the first paid tier.** Tiers depend on a fleet-wide monthly total that
-  one host cannot see. Past the first tier, the real cost is lower, never higher.
-- **Private traffic is not priced** without `--az-map`. No provider publishes
-  zones in its IP ranges, so a private address could be same-zone (free) or
-  cross-zone (paid). Those rows read `private (unpriced)` instead of a guess.
-- **Every figure says how sure it is:** `priced`, `no rate` and `not priceable`
-  never show as the same `$0.00`.
+- **Bytes are wire bytes,** for every IP protocol: headers, retransmits and
+  `sendfile()` included, Ethernet framing excluded.
+- **No byte is lost without a warning.** A byte no process can be tied to is
+  counted in an `(unattributed)` row. If the kernel's flow map fills up, a
+  warning says how many bytes the totals miss.
+- **Prices are list prices, at the first tier,** dated and sourced in
+  [`data/pricing/prices.toml`](data/pricing/prices.toml). Tiers depend on a
+  fleet-wide total that one host cannot see, so the real cost is never higher.
+  For your own rates, copy the file, cite your contract in `source`, and pass
+  `--prices`.
+- **Private traffic is not priced** without a
+  [zone map](#pricing-private-traffic): a private address could be in your
+  zone (free) or in another (paid), and no provider publishes which. Those rows
+  read `private (unpriced)`.
+- **Every figure says how sure it is:** `priced`, `no rate` and
+  `not priceable` never show as the same `$0.00`.
 
-The details and error bars are in [`docs/capture-model.md`](docs/capture-model.md).
+Details and error bars: [`docs/capture-model.md`](docs/capture-model.md).
 
 ## Requirements
 
@@ -111,12 +107,9 @@ The details and error bars are in [`docs/capture-model.md`](docs/capture-model.m
 | Privileges | `CAP_BPF`, `CAP_PERFMON` and `CAP_NET_ADMIN`; root is not needed |
 | Architectures | x86-64, aarch64 |
 
-`egresscost preflight` says which of these the host fails, and what to do.
-
-5.12 is where tracing programs got `bpf_get_socket_cookie`, which is how a byte
-count is joined to its process without reading kernel structs. That rules out
-Amazon Linux 2 (5.10) and RHEL 8 (4.18); AL2023, RHEL 9, Ubuntu 22.04, Debian 12
-and current managed Kubernetes nodes are fine.
+Amazon Linux 2 (5.10) and RHEL 8 (4.18) are too old; AL2023, RHEL 9, Ubuntu
+22.04, Debian 12 and current managed Kubernetes nodes are fine.
+`egresscost preflight` says what a host lacks, and what to do about it.
 
 ## Install
 
@@ -131,44 +124,14 @@ sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep ./egresscost
 ./egresscost
 ```
 
-From source:
-
-```sh
-git clone https://github.com/pbd916/egresscost
-cd egresscost
-
-# Kernel programs: nightly and bpf-linker. Take bpf-linker's prebuilt binary
-# (cargo binstall bpf-linker); cargo install needs a matching system LLVM.
-rustup toolchain install nightly --component rust-src
-cargo binstall bpf-linker
-cargo xtask build-ebpf --release
-
-# Cloud IP ranges. Azure has no stable URL for its weekly file: download it and
-# pass it, or Azure addresses resolve as plain internet.
-cargo xtask fetch-data --azure ~/Downloads/ServiceTags_Public_20260824.json
-
-cargo build --release --features embed-bpf
-```
-
-Without `embed-bpf`, the binary reads the object from
-`/usr/lib/egresscost/egresscost.bpf.o` or from `--bpf-object`. That is the usual
-development build: `cargo check` and `cargo test` then need no bpf-linker.
-
-### Without a Linux host
-
-The repository ships a recorded capture. Replaying it needs no kernel, no
-privileges and no cloud account:
-
-```sh
-cargo run -p egresscost -- replay docs/example-capture.jsonl
-```
+Building from source is in [CONTRIBUTING.md](CONTRIBUTING.md#build).
 
 ## Usage
 
 ```sh
 egresscost                              # interactive view
 egresscost report --duration 60s        # sample, then print
-egresscost report --format json
+egresscost report --format json         # or csv
 egresscost record -o capture.jsonl      # record, to replay later
 egresscost replay capture.jsonl         # any OS, no privileges
 egresscost prices                       # the loaded rates and their source
@@ -190,7 +153,7 @@ egresscost preflight                    # can this host run it
 
 ### Pricing private traffic
 
-A zone map, one subnet per line:
+A zone map has one subnet per line:
 
 ```text
 # vpc-0abc, eu-west-3
@@ -203,32 +166,19 @@ A zone map, one subnet per line:
 egresscost --az-map /etc/egresscost/zones.txt
 ```
 
-Traffic to your own zone becomes free, to another zone cross-AZ at its rate. A
-malformed line is an error that names the line: skipping it would leave a subnet
-`unpriced`, which looks like a normal result.
+Traffic to your own zone is then free, and to another zone charged cross-AZ. A
+malformed line is an error that names it: skipping it would leave a subnet
+unpriced, which looks like a normal result.
 
-### Your own rates
+### Without a Linux host
 
-```sh
-egresscost --prices /etc/egresscost/our-rates.toml
-```
-
-`source` is free text: point it at your contract, so that a figure on screen
-leads back to a document.
-
-### Record and replay
+`record` writes a capture, in versioned JSON Lines, that `replay` shows
+anywhere, macOS included. The repository ships one; replaying it needs no
+kernel, no privileges and no cloud account:
 
 ```sh
-# On the Linux host:
-egresscost record -o capture.jsonl --duration 5m
-
-# Anywhere, macOS included:
-egresscost replay capture.jsonl
+cargo run -p egresscost -- replay docs/example-capture.jsonl
 ```
-
-A capture is versioned JSON Lines. It turns a bug report into a file, keeps
-tests deterministic, and lets the interface and the cost model be worked on
-where eBPF cannot run.
 
 ## How it works
 
@@ -262,7 +212,8 @@ flowchart LR
 - **No kernel struct is read.** Every value comes from a BPF helper, from the
   packet, or from `__sk_buff`, which the kernel rewrites at load time. Aya
   resolves struct offsets at build time, so one struct read would tie the
-  binary to one kernel layout. The price is the 5.12 floor.
+  binary to one kernel layout. The price is the 5.12 floor, where tracing
+  programs got `bpf_get_socket_cookie`.
 - **Reading the map deletes what it read,** which gives exact deltas without a
   shadow copy, and a finished flow is not reported again.
 - **PID reuse is handled in userspace:** the start time in `/proc/<pid>/stat`
@@ -287,86 +238,21 @@ Link-local is excluded on purpose: `169.254.169.254` is the metadata service,
 which every cloud host calls all the time.
 
 **NAT Gateway processing** is a separate charge, on public destinations only.
-It is why in-region S3, free on paper, still costs $0.045 per GiB through a NAT
-Gateway in `us-east-1` ($0.05 in `eu-west-3`). An AWS or GCP instance whose
-metadata service gives it a public address of its own needs no NAT Gateway.
-Otherwise the tool connects a UDP socket, which sends nothing, and reads the
-source address the kernel picks: a private one means something translates the
-traffic. The header gives the reason for the decision.
+It is why in-region S3, free on paper, still costs $0.05 per GiB through a NAT
+Gateway in `eu-west-3`. An AWS or GCP instance with a public address of its
+own, as its metadata service reports, has none. Otherwise, a private source
+address on the way out means something translates the traffic. The header
+gives the reason for the decision, and `--nat on` or `--nat off` overrides it.
 
-The host cannot see two cases. A gateway endpoint for S3 or DynamoDB takes
-that traffic past the NAT Gateway for free, yet those rows still show NAT
+The host cannot see two cases. A gateway endpoint for S3 or DynamoDB takes that
+traffic past the NAT Gateway for free, yet those rows still show NAT
 processing. On Azure, a NAT Gateway on the subnet overrides a VM's public
-address, so a public address proves nothing there and is not read. `--nat on`
-and `--nat off` override the detection.
+address, so that address proves nothing and is not read.
 
-**Money is an integer count of nano-USD.** No float on any cost path. Cost is
-computed from a byte total, so small transfers do not pile up rounding errors.
+**Money is an integer count of nano-USD,** with no float on any cost path. Cost
+is computed from byte totals, so small transfers pile up no rounding error.
 Rates are decimal strings in TOML, and a TOML float is refused: `0.09` has no
 exact binary form.
-
-## Layout
-
-Only two crates touch the kernel. The rest is pure and builds on any OS, behind
-the `Collector` trait (`EbpfCollector` on Linux, `ReplayCollector` anywhere,
-`MockCollector` in tests).
-
-```mermaid
-flowchart TD
-  bin[egresscost<br/>CLI, interactive view, reports] --> collect
-  bin --> core
-  collect["egresscost-collect<br/>Linux loader, replay, mock"] --> core
-  collect --> abi
-  core["egresscost-core<br/>model, aggregation tree"] --> pricing
-  core --> abi
-  pricing["egresscost-pricing<br/>path classes, money"] --> netmap["egresscost-netmap<br/>IP → provider, region"]
-  ebpf["egresscost-ebpf<br/>kernel programs, own workspace"] --> abi["egresscost-abi<br/>no_std types shared with the kernel"]
-```
-
-## Development
-
-```sh
-cargo test --workspace                  # everything pure, any OS
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --all
-
-# Kernel programs, without bpf-linker:
-cargo +nightly check --manifest-path crates/egresscost-ebpf/Cargo.toml \
-  --target bpfel-unknown-none -Zbuild-std=core
-
-# Linux-only code, from macOS:
-cargo check --workspace --target x86_64-unknown-linux-gnu
-```
-
-Only the kernel tests prove the eBPF half. They need Linux, a built object and
-privileges, so they are ignored by default. They send their traffic over
-loopback: no network, no cloud account.
-
-```sh
-cargo xtask build-ebpf
-sudo env "PATH=$PATH" EGRESSCOST_BPF_OBJECT=data/compiled/egresscost.bpf.o \
-  cargo test -p egresscost-collect --test kernel -- --ignored --test-threads=1
-```
-
-| Script | Does |
-|---|---|
-| `scripts/install-bpf-linker.sh` | installs bpf-linker against the LLVM that rustc uses |
-| `scripts/test-ebpf.sh` | builds the object if needed, runs preflight, then the kernel tests |
-| `scripts/demo-workload.sh` | generates some egress to look at |
-| `scripts/bench-overhead.sh` | measures what the kernel programs cost |
-
-`cargo bench -p egresscost --bench pipeline` runs the userspace benchmark;
-results, and what is not measured yet, are in
-[`docs/benchmarking.md`](docs/benchmarking.md).
-
-### CI
-
-| Workflow | Checks |
-|---|---|
-| `ci` | format, clippy `pedantic` as errors, tests on Linux and macOS, three Linux cross-builds, BPF type-check, MSRV, licences and advisories, coverage, docs, spelling, rate-table age |
-| `kernel` | builds the object, loads it into the runner's kernel, and checks byte counts and attribution against real traffic; on `main`, again under 5.15, 6.1, 6.6, 6.12 and 6.18 (LTS) and 7.3 (newest) |
-| `data` | weekly: fetches the IP-range files and fails if a provider changed their format; opens an issue when the rate table is over 90 days old |
-| `release` | on a `v*` tag: static musl binaries for x86-64 and aarch64, with checksums |
 
 ## Out of scope
 
@@ -385,8 +271,8 @@ results, and what is not measured yet, are in
 |---|---|
 | [`docs/capture-model.md`](docs/capture-model.md) | what is counted, what is not, the error bars |
 | [`docs/benchmarking.md`](docs/benchmarking.md) | measured costs, and what is not measured |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | building, layout, checks, CI, releasing |
 | [`AGENTS.md`](AGENTS.md) | invariants, code map, how to work on the code |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | setup, checks, commits, releasing |
 | [`SECURITY.md`](SECURITY.md) | reporting a vulnerability, what the tool is trusted with |
 | [`CHANGELOG.md`](CHANGELOG.md) | what changed |
 
