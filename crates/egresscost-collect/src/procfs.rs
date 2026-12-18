@@ -296,4 +296,69 @@ mod tests {
             None
         );
     }
+
+    /// Writes `<root>/<tgid>/stat` for a process started `ticks` after boot.
+    fn start(root: &Path, tgid: u32, ticks: u64) {
+        let dir = root.join(tgid.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("stat"),
+            NGINX.replace("987654", &ticks.to_string()),
+        )
+        .unwrap();
+    }
+
+    fn exit(root: &Path, tgid: u32) {
+        std::fs::remove_dir_all(root.join(tgid.to_string())).unwrap();
+    }
+
+    #[test]
+    fn a_recycled_pid_gets_a_new_identity() {
+        // The regression: the first answer was cached for good, so the new
+        // process took the old one's identity, and its cost joined the old
+        // process's row.
+        let root = tempfile::tempdir().unwrap();
+        let mut ids = Identities::new(root.path().to_path_buf(), 100);
+        start(root.path(), 1234, 500);
+        let first = ids.identify(1234);
+        exit(root.path(), 1234);
+        start(root.path(), 1234, 900);
+        let second = ids.identify(1234);
+        assert_ne!(first, second);
+        assert_eq!(second.start_time_ns, 9_000_000_000);
+    }
+
+    #[test]
+    fn a_process_that_exited_keeps_its_identity_for_its_last_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut ids = Identities::new(root.path().to_path_buf(), 100);
+        start(root.path(), 1234, 500);
+        let alive = ids.identify(1234);
+        exit(root.path(), 1234);
+        assert_eq!(ids.identify(1234), alive);
+    }
+
+    #[test]
+    fn an_exited_process_is_forgotten_once_the_poll_is_done() {
+        let root = tempfile::tempdir().unwrap();
+        let mut ids = Identities::new(root.path().to_path_buf(), 100);
+        start(root.path(), 1234, 500);
+        ids.identify(1234);
+        exit(root.path(), 1234);
+        ids.forget_exited();
+        assert_eq!(
+            ids.identify(1234).start_time_ns,
+            0,
+            "a dead process's identity must not be handed out again"
+        );
+    }
+
+    #[test]
+    fn a_start_time_years_after_boot_does_not_overflow() {
+        let root = tempfile::tempdir().unwrap();
+        let mut ids = Identities::new(root.path().to_path_buf(), 100);
+        // Ten years of uptime at 100 ticks a second.
+        start(root.path(), 1234, 31_536_000_000);
+        assert_eq!(ids.identify(1234).start_time_ns, 315_360_000_000_000_000);
+    }
 }

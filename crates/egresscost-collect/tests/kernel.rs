@@ -269,10 +269,10 @@ fn the_process_name_comes_back_from_the_kernel() {
 
 #[test]
 #[ignore = "needs Linux, a compiled eBPF object, and CAP_BPF"]
-fn a_recycled_pid_is_not_merged_with_its_predecessor() {
-    // The identity that protects against this is built in userspace from
-    // /proc, so it is worth proving against a real process tree rather than
-    // only in a unit test.
+fn one_live_process_keeps_one_identity() {
+    // The identity is built in userspace from /proc. A test cannot make the
+    // kernel recycle a PID, so the procfs unit tests cover that; this checks
+    // that a real, live process keeps one identity across polls.
     let mut collector = collector();
     let _ = collector.poll().expect("initial drain");
 
