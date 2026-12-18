@@ -113,11 +113,13 @@ impl EbpfCollector {
             let cgroup = std::fs::File::open(&config.cgroup_path).map_err(|e| {
                 LoadError::Cgroup(config.cgroup_path.display().to_string(), e.to_string())
             })?;
+            // aya attaches with a bpf link, which shares the cgroup with other
+            // programs anyway; `bpf_link_create` refuses BPF_F_ALLOW_MULTI with EINVAL.
             let link = program
                 .attach(
                     cgroup,
                     CgroupSkbAttachType::Egress,
-                    CgroupAttachMode::AllowMultiple,
+                    CgroupAttachMode::Single,
                 )
                 .map_err(|e| LoadError::Attach(REQUIRED_PROGRAM, with_causes(&e)))?;
             links.push(LinkHandle::CgroupSkb(link));
