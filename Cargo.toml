@@ -53,6 +53,9 @@ missing_panics_doc = "allow"
 cast_possible_truncation = "allow"
 cast_precision_loss = "allow"
 cast_sign_loss = "allow"
+# `assert!(v.is_empty())` reads as what it checks; the `assert_eq!` against an
+# empty array that this lint asks for does not.
+assert_is_empty = "allow"
 
 [profile.release]
 opt-level = 3
