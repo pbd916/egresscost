@@ -170,5 +170,6 @@ jobs:
         env:
           EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
         run: |
+          # The guest boots with loopback down, and the tests send over it.
           vmtest -k ./vmlinuz-${{ matrix.kernel }} \
-            "$(cat /tmp/test-binary) --ignored --test-threads=1 --nocapture"
+            "sh -c 'ip link set lo up && $(cat /tmp/test-binary) --ignored --test-threads=1 --nocapture'"
