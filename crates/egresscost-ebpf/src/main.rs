@@ -20,12 +20,13 @@
 //!
 //! # No struct field reads
 //!
-//! Every value these programs use comes from a BPF helper or from the packet
-//! itself. Nothing reads a field out of `struct sock` or `task_struct`. That is
-//! deliberate: aya resolves struct offsets at compile time rather than
-//! relocating them at load time, so a single struct read would tie a built
-//! artefact to one kernel layout. Avoiding them entirely is what lets one
-//! binary load across kernel versions.
+//! Every value these programs use comes from a BPF helper, from the packet
+//! itself, or from `__sk_buff`, a stable context that the verifier rewrites for
+//! the running kernel. Nothing reads a field out of `struct sock` or
+//! `task_struct`. That is deliberate: aya resolves struct offsets at compile
+//! time rather than relocating them at load time, so a single struct read would
+//! tie a built artefact to one kernel layout. Avoiding them entirely is what
+//! lets one binary load across kernel versions.
 //!
 //! The price is a kernel floor of 5.12, where `bpf_get_socket_cookie` became
 //! available to tracing programs.
@@ -34,7 +35,7 @@
 #![no_main]
 #![allow(clippy::pedantic)]
 
-use aya_ebpf::bindings::{BPF_ANY, BPF_NOEXIST};
+use aya_ebpf::bindings::{__sk_buff, BPF_ANY, BPF_NOEXIST};
 use aya_ebpf::helpers::{
     bpf_get_current_cgroup_id, bpf_get_current_comm, bpf_get_current_pid_tgid,
 };
@@ -99,7 +100,51 @@ fn try_egress(ctx: &SkBuffContext) -> Result<(), ()> {
     // Without an owner the bytes are still counted, under tgid 0: the totals
     // stay right when the attribution does not, and userspace shows the gap.
     let owner = lookup_owner(ctx).unwrap_or_default();
-    count(ctx, &peer, owner)
+    let (bytes, packets) = on_the_wire(ctx, first);
+    count(&peer, owner, bytes, packets);
+    Ok(())
+}
+
+/// Bytes and packets as they leave the host.
+///
+/// A GSO packet reaches this hook whole, before it is cut into `gso_segs`
+/// segments that each carry their own IP and transport headers, while `len`
+/// holds one set of headers only. The other `gso_segs - 1` sets are added
+/// here: they are a few percent of a bulk TCP transfer.
+fn on_the_wire(ctx: &SkBuffContext, first: u8) -> (u64, u64) {
+    let len = u64::from(ctx.len());
+    // SAFETY: `__sk_buff` is this program's context. `gso_segs` is part of its
+    // UAPI, not a kernel struct, and the verifier rewrites the read at load
+    // time for the running kernel.
+    let segs = unsafe { (*aya_ebpf::EbpfContext::as_ptr(ctx).cast::<__sk_buff>()).gso_segs };
+    if segs <= 1 {
+        return (len, 1);
+    }
+    let segs = u64::from(segs);
+    match headers_len(ctx, first) {
+        Some(headers) => (len + (segs - 1) * headers, segs),
+        // IPv6 extension headers, or neither TCP nor UDP: the headers are
+        // counted once, a small undercount.
+        None => (len, segs),
+    }
+}
+
+/// Length of the IP and TCP or UDP headers that every segment repeats.
+fn headers_len(ctx: &SkBuffContext, first: u8) -> Option<u64> {
+    let (ip_len, proto) = if first >> 4 == 4 {
+        // The low nibble is the IPv4 header length in 32-bit words.
+        let ip_len = usize::from(first & 0x0f) * 4;
+        (ip_len, ctx.load::<u8>(IPV4_PROTO_OFFSET).ok()?)
+    } else {
+        (IPV6_HEADER_LEN, ctx.load::<u8>(IPV6_NEXTHDR_OFFSET).ok()?)
+    };
+    let transport = match proto {
+        // The TCP data offset, in 32-bit words, is the high nibble of byte 12.
+        IPPROTO_TCP => usize::from(ctx.load::<u8>(ip_len + 12).ok()? >> 4) * 4,
+        IPPROTO_UDP => UDP_HEADER_LEN,
+        _ => return None,
+    };
+    Some((ip_len + transport) as u64)
 }
 
 /// Where the packet goes, read from the packet rather than from any kernel
@@ -110,8 +155,14 @@ struct Peer {
     family: u8,
 }
 
+const IPV4_PROTO_OFFSET: usize = 9;
 const IPV4_DADDR_OFFSET: usize = 16;
+const IPV6_NEXTHDR_OFFSET: usize = 6;
 const IPV6_DADDR_OFFSET: usize = 24;
+const IPV6_HEADER_LEN: usize = 40;
+const UDP_HEADER_LEN: usize = 8;
+const IPPROTO_TCP: u8 = 6;
+const IPPROTO_UDP: u8 = 17;
 
 fn read_ipv4(ctx: &SkBuffContext) -> Result<Peer, ()> {
     let mut daddr = [0u8; 16];
@@ -131,7 +182,7 @@ fn read_ipv6(ctx: &SkBuffContext) -> Result<Peer, ()> {
     })
 }
 
-fn count(ctx: &SkBuffContext, peer: &Peer, owner: SockOwner) -> Result<(), ()> {
+fn count(peer: &Peer, owner: SockOwner, bytes: u64, packets: u64) {
     let key = FlowKey {
         tgid: owner.tgid,
         pad: 0,
@@ -141,8 +192,6 @@ fn count(ctx: &SkBuffContext, peer: &Peer, owner: SockOwner) -> Result<(), ()> {
         pad2: [0; 7],
     };
 
-    let bytes = u64::from(ctx.len());
-
     if let Some(stat) = FLOW_BYTES.get_ptr_mut(&key) {
         // SAFETY: the pointer comes from a successful lookup in a per-CPU map,
         // so it is valid and points at this CPU's own slot. Nothing else can
@@ -150,19 +199,18 @@ fn count(ctx: &SkBuffContext, peer: &Peer, owner: SockOwner) -> Result<(), ()> {
         // atomics.
         unsafe {
             (*stat).bytes = (*stat).bytes.wrapping_add(bytes);
-            (*stat).packets = (*stat).packets.wrapping_add(1);
+            (*stat).packets = (*stat).packets.wrapping_add(packets);
         }
-        return Ok(());
+        return;
     }
 
-    let fresh = FlowStat { bytes, packets: 1 };
+    let fresh = FlowStat { bytes, packets };
     if FLOW_BYTES.insert(&key, &fresh, BPF_ANY.into()).is_err() {
         // Full until the next poll drains it. These bytes cannot be counted
         // per flow, so their sum is, and userspace reports the gap.
-        bump(stat::FLOW_MAP_FULL, 1);
+        bump(stat::FLOW_MAP_FULL, packets);
         bump(stat::FLOW_MAP_FULL_BYTES, bytes);
     }
-    Ok(())
 }
 
 fn lookup_owner(ctx: &SkBuffContext) -> Option<SockOwner> {
