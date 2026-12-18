@@ -26,6 +26,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The capture format moves to version 2, and older captures are refused.
 - The interactive view prices the flows after a poll or a change of grouping,
   not on every frame.
+- A release is published when a version bump is merged, not when a tag is
+  pushed. Its notes are its section of this changelog.
 
 ### Removed
 
