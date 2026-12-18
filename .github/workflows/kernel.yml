@@ -84,6 +84,7 @@ jobs:
           cargo build -p egresscost
           sudo ./target/debug/egresscost preflight
 
+      # The variables are passed by hand: `sudo -E` drops them on this runner.
       # The tests that prove the two halves of the datapath agree: exact wire
       # bytes from the skb hook, correct process from the ownership probes.
       - name: kernel integration tests
@@ -91,7 +92,7 @@ jobs:
           EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
         run: |
           cargo test -p egresscost-collect --test kernel --no-run
-          sudo -E env "PATH=$PATH" cargo test -p egresscost-collect --test kernel \
+          sudo env "PATH=$PATH" "EGRESSCOST_BPF_OBJECT=$EGRESSCOST_BPF_OBJECT" cargo test -p egresscost-collect --test kernel \
             -- --ignored --test-threads=1 --nocapture
 
       - name: record and replay a real capture
@@ -99,7 +100,7 @@ jobs:
           EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
         run: |
           # Generate some egress, record it, then prove the recording prices.
-          sudo -E ./target/debug/egresscost record -o /tmp/capture.jsonl --duration 3s &
+          sudo ./target/debug/egresscost --bpf-object "$EGRESSCOST_BPF_OBJECT" record -o /tmp/capture.jsonl --duration 3s &
           RECORDER=$!
           sleep 1
           curl -s -o /dev/null https://ip-ranges.amazonaws.com/ip-ranges.json || true
