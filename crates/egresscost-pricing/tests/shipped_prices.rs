@@ -53,6 +53,15 @@ fn every_provider_prices_every_billable_path() {
 }
 
 #[test]
+fn aws_charges_for_a_public_ip_in_its_own_region() {
+    // Only AWS tags its instance addresses, so only AWS needs this rate.
+    let rate = shipped()
+        .rate(Provider::Aws, "any-region", PathClass::PublicIp)
+        .expect("AWS has a public-ip rate");
+    assert!(rate.cost_for_bytes(1 << 30) > Money::ZERO);
+}
+
+#[test]
 fn every_provider_cites_a_source() {
     let table = shipped();
     for provider in Provider::ALL {
