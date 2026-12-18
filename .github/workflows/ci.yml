@@ -190,13 +190,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The tool rather than its own action, which only publishes a floating
+      # `master` ref. A prebuilt binary through install-action, pinned by
+      # commit: `cargo install` took the newest release, which needs a newer
+      # Rust than the toolchain this repository pins.
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          key: typos
-      # The tool rather than the action: the action only publishes a floating
-      # `master` ref, and a project that runs cargo-deny should not pull an
-      # unpinned third party into its own pipeline.
-      - run: cargo install typos-cli --locked
+          tool: typos
       - run: typos
 
   rates:
