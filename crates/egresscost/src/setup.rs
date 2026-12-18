@@ -1,5 +1,6 @@
 //! Turning command-line options into the objects the rest of the tool uses.
 
+use std::net::IpAddr;
 use std::path::Path;
 use std::time::Duration;
 
@@ -55,7 +56,7 @@ pub fn build_with(common: &Common, recorded: Option<&RecordedDefaults>) -> Resul
     let netmap = load_ranges(common.ranges.as_deref())?;
     let detection = detect_identity(common, recorded);
     let az_map = load_az_map(common.az_map.as_deref())?;
-    let nat = resolve_nat(common, recorded);
+    let nat = resolve_nat(common, recorded, detection.public_ip);
 
     Ok(Setup {
         model: CostModel::new(
@@ -109,6 +110,7 @@ fn detect_identity(common: &Common, recorded: Option<&RecordedDefaults>) -> Dete
     let mut detection = if fully_overridden {
         Detection {
             identity: HostIdentity::default(),
+            public_ip: None,
             source: "command line".into(),
         }
     } else if let Some(recorded) = recorded {
@@ -120,6 +122,7 @@ fn detect_identity(common: &Common, recorded: Option<&RecordedDefaults>) -> Dete
                 region: recorded.region.clone(),
                 availability_zone: recorded.availability_zone.clone(),
             },
+            public_ip: None,
             source: recorded.source.clone(),
         }
     } else {
@@ -157,13 +160,17 @@ fn detect_identity(common: &Common, recorded: Option<&RecordedDefaults>) -> Dete
 /// `--nat` is explicit when it is not `auto`, and then it wins. Otherwise a
 /// recorded capture's decision is used, because probing this host's routes says
 /// nothing about the host the bytes actually left from.
-fn resolve_nat(common: &Common, recorded: Option<&RecordedDefaults>) -> NatDecision {
+fn resolve_nat(
+    common: &Common,
+    recorded: Option<&RecordedDefaults>,
+    public_ip: Option<IpAddr>,
+) -> NatDecision {
     match (common.nat, recorded) {
         (NatArg::Auto, Some(recorded)) => NatDecision {
             via_nat: recorded.egress_via_nat,
             reason: format!("recorded in {}", recorded.source),
         },
-        _ => route::detect_egress_via_nat(nat_mode(common.nat)),
+        _ => route::detect_egress_via_nat(nat_mode(common.nat), public_ip),
     }
 }
 

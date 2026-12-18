@@ -1,10 +1,11 @@
 //! Deciding whether egress leaves through a NAT Gateway.
 //!
-//! The question "does traffic to the internet traverse NAT" is answered by
-//! asking the kernel which source address it would use for such traffic. A
-//! private source address means something else is translating it. This needs
-//! no routing-table parsing and no privileged calls: connecting a UDP socket
-//! performs the route lookup without sending a packet.
+//! An instance whose metadata service gives it a public address of its own
+//! needs no NAT Gateway. Otherwise the kernel is asked which source address it
+//! would use for traffic to the internet, and a private one means something
+//! else translates it. This needs no routing-table parsing and no privileged
+//! calls: connecting a UDP socket performs the route lookup without sending a
+//! packet.
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 
@@ -55,19 +56,29 @@ pub fn source_address_for(probe: SocketAddr) -> Option<IpAddr> {
     Some(socket.local_addr().ok()?.ip())
 }
 
-/// Resolves [`NatMode`] into the flag the cost model wants.
+/// Resolves [`NatMode`] into the flag the cost model wants. `public_ip` is the
+/// address the metadata service says the provider maps onto this instance.
 #[must_use]
-pub fn detect_egress_via_nat(mode: NatMode) -> NatDecision {
-    match mode {
-        NatMode::On => NatDecision {
+pub fn detect_egress_via_nat(mode: NatMode, public_ip: Option<IpAddr>) -> NatDecision {
+    match (mode, public_ip) {
+        (NatMode::On, _) => NatDecision {
             via_nat: true,
             reason: "forced on by --nat on".into(),
         },
-        NatMode::Off => NatDecision {
+        (NatMode::Off, _) => NatDecision {
             via_nat: false,
             reason: "forced off by --nat off".into(),
         },
-        NatMode::Auto => {
+        // The interface holds a private address even when the provider maps a
+        // public one onto it, so the source address alone would charge NAT on
+        // every instance.
+        (NatMode::Auto, Some(ip)) => NatDecision {
+            via_nat: false,
+            reason: format!(
+                "the instance has its own public address {ip}, so no NAT Gateway is assumed"
+            ),
+        },
+        (NatMode::Auto, None) => {
             // Documentation address. Nothing is sent to it; it exists only to
             // make the kernel choose a route.
             let probe: SocketAddr = "203.0.113.1:80".parse().expect("literal address");
@@ -132,11 +143,11 @@ mod tests {
 
     #[test]
     fn forcing_the_mode_skips_detection_and_says_so() {
-        let on = detect_egress_via_nat(NatMode::On);
+        let on = detect_egress_via_nat(NatMode::On, None);
         assert!(on.via_nat);
         assert!(on.reason.contains("--nat on"));
 
-        let off = detect_egress_via_nat(NatMode::Off);
+        let off = detect_egress_via_nat(NatMode::Off, None);
         assert!(!off.via_nat);
         assert!(off.reason.contains("--nat off"));
     }
@@ -145,7 +156,7 @@ mod tests {
     fn automatic_detection_explains_itself() {
         // Whatever this host looks like, the reason must name the address the
         // decision was made from -- an unexplained NAT charge is a bug report.
-        let decision = detect_egress_via_nat(NatMode::Auto);
+        let decision = detect_egress_via_nat(NatMode::Auto, None);
         assert!(
             decision.reason.contains("address") || decision.reason.contains("no route"),
             "{}",
