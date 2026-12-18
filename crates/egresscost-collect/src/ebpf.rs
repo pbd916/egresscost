@@ -55,11 +55,7 @@ pub struct EbpfCollector {
     /// these detaches everything.
     _links: Vec<LinkHandle>,
     attached: Vec<&'static str>,
-    /// Cached `tgid` to identity mapping, so `/proc` is read once per process
-    /// rather than once per poll.
-    known: HashMap<u32, ProcKey>,
-    clock_ticks_per_sec: u64,
-    boot_time_ns: u64,
+    identities: procfs::Identities,
     kernel: String,
 }
 
@@ -151,12 +147,10 @@ impl EbpfCollector {
 
         Ok(Self {
             bpf,
+            identities: procfs::Identities::new(config.proc_path.clone(), clock_ticks_per_sec()),
             config,
             _links: links,
             attached,
-            known: HashMap::new(),
-            clock_ticks_per_sec: clock_ticks_per_sec(),
-            boot_time_ns: 0,
             kernel: preflight::kernel_release().unwrap_or_else(|| "unknown".into()),
         })
     }
@@ -208,44 +202,38 @@ impl EbpfCollector {
         Ok(deltas)
     }
 
-    /// Turns a kernel flow key into a userspace identity, pairing the `tgid`
-    /// with the start time read from `/proc`.
-    fn flow_id(&mut self, key: &FlowKey) -> Option<FlowId> {
-        let dest = key.dest_ip()?;
-        let proc = if key.tgid == 0 {
-            // Unattributed. Kept, because the totals must stay right.
-            ProcKey::default()
-        } else {
-            self.identify(key.tgid)
-        };
-        Some(FlowId {
-            proc,
-            cgroup_id: key.cgroup_id,
-            dest,
-        })
-    }
-
-    /// Resolves a `tgid` to an identity, caching the answer.
+    /// Turns kernel flow keys into userspace identities, pairing each `tgid`
+    /// with the start time `/proc` gives it now.
     ///
-    /// A process that has already exited cannot be read from `/proc`, so its
-    /// start time is unavailable and the identity falls back to the `tgid`
-    /// alone. That is the only case where PID reuse could merge two processes,
-    /// and it requires the reuse to happen inside one poll interval.
-    fn identify(&mut self, tgid: u32) -> ProcKey {
-        if let Some(key) = self.known.get(&tgid) {
-            return *key;
-        }
-        let start_time_ns = procfs::read_process(&self.config.proc_path, tgid, 0)
-            .map_or(0, |d| {
-                d.start_time_ticks * 1_000_000_000 / self.clock_ticks_per_sec.max(1)
+    /// A PID recycled between two polls can still lend that interval's bytes
+    /// to whichever process holds it when the poll reads `/proc`.
+    fn identify_flows(&mut self, raw: Vec<(FlowKey, u64, u64)>) -> Vec<FlowDelta> {
+        // One read per process per poll, however many flows it has.
+        let mut identified: HashMap<u32, ProcKey> = HashMap::new();
+        let deltas = raw
+            .into_iter()
+            .filter_map(|(key, bytes, packets)| {
+                let proc = if key.is_unattributed() {
+                    // Kept, because the totals must stay right.
+                    ProcKey::default()
+                } else {
+                    *identified
+                        .entry(key.tgid)
+                        .or_insert_with(|| self.identities.identify(key.tgid))
+                };
+                Some(FlowDelta {
+                    id: FlowId {
+                        proc,
+                        cgroup_id: key.cgroup_id,
+                        dest: key.dest_ip()?,
+                    },
+                    bytes,
+                    packets,
+                })
             })
-            .saturating_add(self.boot_time_ns);
-        let key = ProcKey {
-            tgid,
-            start_time_ns,
-        };
-        self.known.insert(tgid, key);
-        key
+            .collect();
+        self.identities.forget_exited();
+        deltas
     }
 
     /// Reads names for processes we have not described yet.
@@ -303,14 +291,6 @@ impl EbpfCollector {
             flow_map_full_bytes: read(stat::FLOW_MAP_FULL_BYTES),
         }
     }
-
-    /// Drops cached identities for processes that no longer exist, so a host
-    /// churning through short-lived processes does not grow the cache forever.
-    pub fn forget_dead_processes(&mut self) {
-        let proc_path = self.config.proc_path.clone();
-        self.known
-            .retain(|tgid, _| proc_path.join(tgid.to_string()).exists());
-    }
 }
 
 fn attach_fentry(
@@ -362,16 +342,7 @@ impl Collector for EbpfCollector {
         // mutable borrow of the map, the second needs one of the identity
         // cache, and doing them together would need both at once.
         let raw = self.drain_flows()?;
-        let deltas: Vec<FlowDelta> = raw
-            .into_iter()
-            .filter_map(|(key, bytes, packets)| {
-                Some(FlowDelta {
-                    id: self.flow_id(&key)?,
-                    bytes,
-                    packets,
-                })
-            })
-            .collect();
+        let deltas = self.identify_flows(raw);
         let processes = self.collect_processes(&deltas);
         Ok(Poll {
             deltas,

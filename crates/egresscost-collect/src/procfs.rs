@@ -3,9 +3,63 @@
 //! The parsers are separated from the file reads so the awkward formats can be
 //! tested against real samples on any host.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
+use egresscost_abi::ProcKey;
 use egresscost_core::{ContainerRef, ProcessMeta};
+
+/// Process identities, read from `/proc` again on every poll.
+///
+/// The kernel recycles PIDs, so an answer cached for good would hand a new
+/// process the identity, and the cost, of the one that held its PID before.
+/// The cache only serves a process that has exited by the time its last bytes
+/// are read.
+#[derive(Debug)]
+pub struct Identities {
+    proc_root: PathBuf,
+    ticks_per_sec: u64,
+    last_seen: HashMap<u32, ProcKey>,
+}
+
+impl Identities {
+    #[must_use]
+    pub fn new(proc_root: PathBuf, ticks_per_sec: u64) -> Self {
+        Self {
+            proc_root,
+            ticks_per_sec: ticks_per_sec.max(1),
+            last_seen: HashMap::new(),
+        }
+    }
+
+    /// The identity of the process that holds `tgid` now. One that has exited
+    /// keeps the identity it was last seen with, or gets a start time of zero.
+    pub fn identify(&mut self, tgid: u32) -> ProcKey {
+        let stat = std::fs::read_to_string(self.proc_root.join(tgid.to_string()).join("stat"));
+        let Some(ticks) = stat.ok().as_deref().and_then(parse_start_time) else {
+            return self.last_seen.get(&tgid).copied().unwrap_or(ProcKey {
+                tgid,
+                start_time_ns: 0,
+            });
+        };
+        let key = ProcKey {
+            tgid,
+            // In u128, so that a host up for years cannot overflow it.
+            start_time_ns: (u128::from(ticks) * 1_000_000_000 / u128::from(self.ticks_per_sec))
+                as u64,
+        };
+        self.last_seen.insert(tgid, key);
+        key
+    }
+
+    /// Forgets the processes that have exited, so that the next holder of a
+    /// PID cannot be given a dead process's identity, and the cache stays small.
+    pub fn forget_exited(&mut self) {
+        let root = &self.proc_root;
+        self.last_seen
+            .retain(|tgid, _| root.join(tgid.to_string()).exists());
+    }
+}
 
 /// Extracts the process start time, in clock ticks since boot, from the
 /// contents of `/proc/<pid>/stat`.
