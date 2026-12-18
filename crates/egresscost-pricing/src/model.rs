@@ -74,6 +74,7 @@ const fn traverses_nat(class: PathClass) -> bool {
             | PathClass::InterCloud
             | PathClass::CrossRegion
             | PathClass::IntraRegion
+            | PathClass::PublicIp
     )
 }
 
