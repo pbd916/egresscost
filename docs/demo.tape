@@ -52,8 +52,6 @@ Sleep 1s
 
 # Back to processes, then filter.
 Type "p"
-Sleep 500ms
-Type "p"
 Sleep 1s
 Type "/"
 Sleep 400ms
