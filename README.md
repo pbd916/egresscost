@@ -328,6 +328,8 @@ results, and what is not measured yet, are in
 | [`docs/capture-model.md`](docs/capture-model.md) | what is counted, what is not, the error bars |
 | [`docs/benchmarking.md`](docs/benchmarking.md) | measured costs, and what is not measured |
 | [`AGENTS.md`](AGENTS.md) | invariants, code map, how to work on the code |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | setup, checks, commits, releasing |
+| [`SECURITY.md`](SECURITY.md) | reporting a vulnerability, what the tool is trusted with |
 | [`CHANGELOG.md`](CHANGELOG.md) | what changed |
 
 ## License
