@@ -137,7 +137,7 @@ jobs:
           key: coverage
       - run: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
       - name: summarise
-        run: cargo llvm-cov report --workspace --all-features --summary-only
+        run: cargo llvm-cov report --summary-only
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
