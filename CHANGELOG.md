@@ -19,6 +19,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - NAT Gateway processing in eu-west-3 costs $0.05 per GiB, not the $0.045 of
   the US regions.
+- The egress program attaches again. aya 0.16 passed BPF_F_ALLOW_MULTI to
+  `bpf_link_create`, which the kernel refuses with EINVAL, so nothing was
+  counted.
+- A load or attach error now carries the errno.
 
 ## [0.1.0] - 2026-08-28
 
