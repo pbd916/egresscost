@@ -8,11 +8,14 @@ tool is for; this file is for whoever changes the code.
 Each one is there because breaking it makes the tool lie without a sound.
 Breaking one is a design decision, not a refactor: say so in the pull request.
 
-- **Bytes are never lost, only sometimes unattributed.** A packet with no known
-  owner is counted in a `tgid == 0` bucket, shown as its own row. Never drop a
-  flow because its owner is unknown.
+- **Bytes are never lost silently, only sometimes unattributed.** A packet with
+  no known owner is counted in a `tgid == 0` bucket, shown as its own row. A
+  packet the full flow map refuses is counted in `STATS` and reported. Never
+  drop a flow because its owner is unknown, and never make the flow map an LRU:
+  an eviction loses counted bytes without a trace.
 - **No kernel struct field is read in BPF.** Every value in `egresscost-ebpf`
-  comes from a helper or from the packet. aya resolves struct offsets at build
+  comes from a helper, from the packet, or from `__sk_buff`, the UAPI context
+  the verifier rewrites at load time. Aya resolves struct offsets at build
   time, so one `sk->field` read ties the object to one kernel layout. Hence the
   destination from the IP header, the IP version from the packet's first
   nibble, the 5.12 floor, and the PID start time read from `/proc`.
@@ -26,8 +29,8 @@ Breaking one is a design decision, not a refactor: say so in the pull request.
 - **Unknown is not free.** A private destination stays `PrivateUnknown` until
   `--az-map` says which zone it is in.
 - **Group by identity, not by name.** Two processes can share a name, and a
-  recycled PID its number. A regression test covers the version that merged a
-  recycled PID's cost into its predecessor's row.
+  recycled PID its number. `a_recycled_pid_gets_a_new_identity` covers the
+  version that merged a recycled PID's cost into its predecessor's row.
 
 ## Layout
 
@@ -120,10 +123,10 @@ Names are stable, line numbers are not.
 
 | Step | File | Item |
 |---|---|---|
-| 1. count wire bytes | `egresscost-ebpf/src/main.rs` | `fn egress` (`cgroup_skb`) |
+| 1. count wire bytes | `egresscost-ebpf/src/main.rs` | `fn egress` (`cgroup_skb`), `fn on_the_wire` |
 | 2. record socket owners | `egresscost-ebpf/src/main.rs` | `fn tcp_sendmsg` and siblings, `fn claim` |
 | 3. drain the map | `egresscost-collect/src/ebpf.rs` | `EbpfCollector::drain_flows` |
-| 4. identify the process | `egresscost-collect/src/ebpf.rs` | `EbpfCollector::identify`, `procfs::parse_start_time` |
+| 4. identify the process | `egresscost-collect/src/ebpf.rs`, `procfs.rs` | `EbpfCollector::identify_flows`, `Identities::identify` |
 | 5. resolve the destination | `egresscost-netmap/src/resolver.rs` | `NetMap::lookup` |
 | 6. classify the path | `egresscost-pricing/src/path.rs` | `Classifier::classify` |
 | 7. price it | `egresscost-pricing/src/model.rs` | `CostModel::cost` |
@@ -135,9 +138,9 @@ Names are stable, line numbers are not.
 | Crate | Files worth knowing |
 |---|---|
 | `abi` | `lib.rs`: `FlowKey`, `FlowStat`, `SockOwner`, `ProcInfo`. `abi_structs_have_no_padding_holes` is the test that matters |
-| `ebpf` | `main.rs`: maps `SOCK_OWNER`, `PROC_INFO`, `FLOW_BYTES`, `STATS`; `egress` counts and joins, `claim` records owners. Tested by `collect/tests/kernel.rs` |
-| `netmap` | `prefix.rs` CIDR parsing; `resolver.rs` longest-prefix match, a specific service tag wins on an equal prefix; `table.rs` the compiled table format |
-| `pricing` | `money.rs` (its `Deserialize` refuses floats); `path.rs` the local, private or cloud decision; `table.rs` region overrides; `model.rs` `CostModel::cost`, `traverses_nat`; `staleness.rs` |
+| `ebpf` | `main.rs`: maps `SOCK_OWNER`, `PROC_INFO`, `FLOW_BYTES`, `STATS`; `egress` counts and joins, `on_the_wire` adds the headers of every GSO segment, `claim` records owners. Tested by `collect/tests/kernel.rs` |
+| `netmap` | `prefix.rs` CIDR parsing; `resolver.rs` longest-prefix match, and on an equal prefix a named service beats `EC2`, which beats `AMAZON`; `table.rs` the compiled table format |
+| `pricing` | `money.rs` (its `Deserialize` refuses floats and negative amounts); `path.rs` the local, private or cloud decision; `table.rs` region overrides; `model.rs` `CostModel::cost`, `traverses_nat`; `staleness.rs` |
 | `core` | `aggregate.rs`, the largest file: read `build` and `group_for` first. `snapshot.rs`, `flow.rs` are plain data |
 | `collect` | `collector.rs` the trait; `ebpf.rs` the loader (Linux); `replay.rs`, `mock.rs`; `capture.rs` the file format; `preflight.rs`; `procfs.rs`; `route.rs` NAT detection; `identity.rs` instance metadata |
 | `egresscost` | `main.rs` (the SIGINT handler does one atomic store); `cli.rs`; `setup.rs` options into a `CostModel`; `app.rs` the commands; `report.rs`; `terminal.rs` the loop; `tui/state.rs` behaviour, `tui/view.rs` drawing |
@@ -152,7 +155,7 @@ tested by pressing keys and reading the state.
 |---|---|
 | Why is this figure wrong? | `CostModel::cost`, then `Classifier::classify` |
 | Why is this row labelled that? | `Aggregator::group_for` |
-| Why is nothing attributed? | `lookup_owner` in the eBPF crate, then `EbpfCollector::identify` |
+| Why is nothing attributed? | `lookup_owner` in the eBPF crate, then `EbpfCollector::identify_flows` |
 | Why will it not start? | `preflight::run` |
 | Why is a destination "internet"? | `NetMap::lookup`, and check the table is not empty |
 | Where is a number rounded? | `money.rs` `Display` for amounts, `format::usd_rate` for rates |
@@ -168,14 +171,14 @@ tested by pressing keys and reading the state.
   DTOs, so a refactor of the model cannot change it unnoticed. Bump
   `CAPTURE_VERSION` on any layout change. **`netmap::table`** is the same for
   the compiled prefix table embedded in binaries.
-- **aya is Linux-only:** its dependency in `egresscost-abi` is optional and
+- **`aya` is Linux-only:** its dependency in `egresscost-abi` is optional and
   gated on the target. Without the gate, `--all-features` on macOS builds a
   netlink client against Darwin's libc.
 
 ## Rules of the code
 
 - **MSRV 1.98**, set in the workspace `Cargo.toml`, which CI reads. It follows
-  the dependencies (aya 0.16 needs 1.98). Before raising it, run
+  the dependencies (Aya 0.16 needs 1.98). Before raising it, run
   `cargo +1.98 check --workspace --all-targets`. The toolchain that builds and
   lints is pinned apart, in `rust-toolchain.toml`.
 - **Clippy `pedantic`, warnings as errors.** Each entry of the `allow` list in

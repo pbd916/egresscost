@@ -19,7 +19,8 @@ refresh is a reviewed pull request.
 List prices are almost never what a company with any volume pays. Copy this
 file, edit the numbers, and pass `--prices /path/to/yours`. The `source` field
 is free text: point it at your own agreement so a figure on screen stays
-traceable.
+traceable. A rate is a decimal string of zero or more: a TOML float or a
+negative rate is refused when the file loads.
 
 ## Volume tiering
 

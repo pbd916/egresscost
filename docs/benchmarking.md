@@ -39,14 +39,14 @@ your numbers.
 length: going from 1 000 to 70 000 prefixes costs about 3 ns per lookup, not 70×.
 
 **The snapshot is the ceiling, and it is superlinear.** At the flow map's
-per-CPU capacity of 32 768 entries a snapshot costs ~30 ms. With the default
+capacity of 32 768 flows a snapshot costs ~30 ms. The interactive view takes
+one per poll, or when the grouping changes, never per frame: with the default
 500 ms interval that is **6 % of one core spent rebuilding the tree**, before
 any drawing. Acceptable, not comfortable.
 
-If that becomes a problem the fix is not micro-optimisation: it is to stop
-rebuilding the whole tree every frame. The aggregation already separates
-accumulation from snapshotting, so caching a snapshot and invalidating only the
-branches that changed is a contained change. Nothing needs it yet.
+If that becomes a problem, the next step is to rebuild only the branches that
+changed. The aggregation already keeps accumulation apart from snapshotting, so
+that is a contained change. Nothing needs it yet.
 
 ## Kernel
 
@@ -68,10 +68,10 @@ runs this on a real kernel the README makes no claim about it.
 Named so nobody mistakes silence for a good result:
 
 - **Kernel-side overhead.** See above.
-- **Behaviour at the map ceiling.** LRU eviction under sustained pressure has
-  never been exercised. The `flow_map_full` counter exists and surfaces as a
-  warning; nothing has made it fire.
-- **Long runs.** Nothing has run for more than a minute. Memory growth in the
-  process cache over hours is unobserved, though `forget_unseen_processes` and
-  `forget_dead_processes` exist to bound it.
+- **Behaviour at the map ceiling.** The kernel test
+  `a_full_flow_map_counts_what_it_leaves_out` fills the map and checks what it
+  reports. What running full costs under sustained load is not measured.
+- **Long runs.** Nothing has run for more than a minute. Memory over hours is
+  unobserved: the aggregator keeps every flow since the start or the last
+  reset, and `Identities` forgets a process once it has exited.
 - **High packet rates.** Everything above is at laptop loopback rates.

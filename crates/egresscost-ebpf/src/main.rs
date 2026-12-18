@@ -23,7 +23,7 @@
 //! Every value these programs use comes from a BPF helper, from the packet
 //! itself, or from `__sk_buff`, a stable context that the verifier rewrites for
 //! the running kernel. Nothing reads a field out of `struct sock` or
-//! `task_struct`. That is deliberate: aya resolves struct offsets at compile
+//! `task_struct`. That is deliberate: Aya resolves struct offsets at compile
 //! time rather than relocating them at load time, so a single struct read would
 //! tie a built artefact to one kernel layout. Avoiding them entirely is what
 //! lets one binary load across kernel versions.

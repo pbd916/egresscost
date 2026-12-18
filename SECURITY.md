@@ -18,7 +18,8 @@ egresscost loads eBPF programs into the kernel, with `CAP_BPF`, `CAP_PERFMON`
 and `CAP_NET_ADMIN`. It sees the destination, size and owning process of every
 outgoing packet on the host, and the name of every process that sends one. It
 reads no payload, and sends nothing anywhere: the only network calls are to the
-cloud's instance metadata service, to learn the region and zone.
+cloud's instance metadata service, to learn the region, the zone, and
+whether the instance has a public address.
 
 In scope: a way to make it read or change more than that, to crash or hang the
 kernel through its programs, to run code through a crafted capture, rate table

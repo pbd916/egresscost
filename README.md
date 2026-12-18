@@ -82,11 +82,13 @@ invisible in development, and the surprise arrives weeks later.
 
 ## What the numbers mean
 
-- **Bytes are wire bytes:** IP and TCP headers and retransmits included,
+- **Bytes are wire bytes,** for every IP protocol: headers and retransmits
+  included, and the headers of every segment a large send is cut into.
   Ethernet framing excluded. They are counted at the cgroup v2 egress hook, so
   `sendfile()` traffic is counted too.
-- **No byte is lost.** A packet that cannot be tied to a process is still
-  counted, in an `(unattributed)` row, and the header shows how much.
+- **No byte is lost without a warning.** A packet that cannot be tied to a
+  process is still counted, in an `(unattributed)` row. If the kernel's flow
+  map fills up, a warning says how many bytes the totals are missing.
 - **Prices are list prices**, with the date and source in
   [`data/pricing/prices.toml`](data/pricing/prices.toml). Your organisation
   probably pays less: copy the file, put your rates in it, pass `--prices`.
@@ -178,7 +180,7 @@ egresscost preflight                    # can this host run it
 | `↑` `↓` or `j` `k` | move |
 | `→` `Enter` or `l` | open a row |
 | `←` or `h` | close a row, or go to its parent |
-| `p` | group by process, destination, path, container or pod |
+| `p` | group by process, destination, path or container |
 | `/` | filter, `Enter` to apply |
 | `f` | freeze the numbers, collection goes on |
 | `r` | reset the counts |
@@ -251,16 +253,21 @@ flowchart LR
   flows --> collector
 ```
 
-- **The counter is keyed by process, not by socket:** ten thousand sockets to
-  one destination make one map entry.
-- **No kernel struct is read.** Every value comes from a BPF helper or from the
-  packet. aya resolves struct offsets at build time, so one struct read would
-  tie the binary to one kernel layout. The price is the 5.12 floor.
+- **The counter is keyed by process and destination,** not by socket, port or
+  protocol, none of which changes the price: ten thousand sockets to one
+  destination make one map entry.
+- **The flow map evicts nothing.** When it is full, a new flow is refused and
+  its bytes are counted apart, for the warning. An LRU map would drop counted
+  bytes without a trace.
+- **No kernel struct is read.** Every value comes from a BPF helper, from the
+  packet, or from `__sk_buff`, which the kernel rewrites at load time. Aya
+  resolves struct offsets at build time, so one struct read would tie the
+  binary to one kernel layout. The price is the 5.12 floor.
 - **Reading the map deletes what it read,** which gives exact deltas without a
   shadow copy, and a finished flow is not reported again.
-- **PID reuse is handled in userspace,** with the start time from
-  `/proc/<pid>/stat`. A PID recycled within one poll interval can give at most
-  that interval's bytes to its predecessor.
+- **PID reuse is handled in userspace:** the start time in `/proc/<pid>/stat`
+  is read again on every poll. A PID recycled within one poll interval can put
+  at most that interval's bytes in the wrong row.
 
 ### Cost model
 
@@ -269,7 +276,8 @@ flowchart LR
 | `local` | loopback, link-local, multicast | never |
 | `intra-az` | same zone | no |
 | `cross-az` | another zone, same region | yes |
-| `intra-region` | the provider's public endpoint in this region, such as S3 | per the table, usually free |
+| `intra-region` | the provider's public endpoint in this region, such as S3, and CloudFront | per the table, usually free |
+| `public-ip` | the public address of an AWS instance or load balancer in this region | yes |
 | `cross-region` | same provider, another region | yes |
 | `internet` | outside every known cloud range | yes |
 | `inter-cloud` | another provider | yes, at the internet rate |
@@ -280,10 +288,17 @@ which every cloud host calls all the time.
 
 **NAT Gateway processing** is a separate charge, on public destinations only.
 It is why in-region S3, free on paper, still costs $0.045 per GiB through a NAT
-Gateway in `us-east-1` ($0.05 in `eu-west-3`). To detect a NAT, the tool
-connects a UDP socket, which sends nothing, and reads the source address the
-kernel picks. A private one means something translates the traffic. The header
-gives the reason for the decision.
+Gateway in `us-east-1` ($0.05 in `eu-west-3`). An AWS or GCP instance whose
+metadata service gives it a public address of its own needs no NAT Gateway.
+Otherwise the tool connects a UDP socket, which sends nothing, and reads the
+source address the kernel picks: a private one means something translates the
+traffic. The header gives the reason for the decision.
+
+The host cannot see two cases. A gateway endpoint for S3 or DynamoDB takes
+that traffic past the NAT Gateway for free, yet those rows still show NAT
+processing. On Azure, a NAT Gateway on the subnet overrides a VM's public
+address, so a public address proves nothing there and is not read. `--nat on`
+and `--nat off` override the detection.
 
 **Money is an integer count of nano-USD.** No float on any cost path. Cost is
 computed from a byte total, so small transfers do not pile up rounding errors.
