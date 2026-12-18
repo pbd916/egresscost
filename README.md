@@ -10,9 +10,8 @@ Shows what each process on a Linux host spends on network egress, in dollars,
 live. eBPF counts the bytes; a table of published rates prices them.
 
 ```text
-egresscost  aws eu-west-3 (eu-west-3a)
-  ebpf (kernel 6.8.0, programs: egress, tcp_sendmsg, udp_sendmsg) for 4m12s
-  62.2 GiB at 253 MiB/s
+egresscost aws eu-west-3 (eu-west-3a)
+  ebpf (kernel 6.8.0, programs: egress, tcp_sendmsg, udp_sendmsg) for 4m12s - 62.2 GiB at 253 MiB/s
   $1.91 egress + $3.11 NAT = $5.02   projected $51613.71/month
   rates 2026-12-18 - first tier  |  71482 prefixes  |  NAT on
 
@@ -26,6 +25,50 @@ WHAT                                    BYTES     SHARE     COST
 
 ! 1.90 GiB (3%) could not be attached to a process; the totals include them
 ```
+
+<details>
+<summary>GCP, europe-west9, no NAT: a cross-region transfer</summary>
+
+```text
+egresscost gcp europe-west9 (europe-west9-a)
+  ebpf (kernel 6.8.0, programs: egress, tcp_sendmsg, udp_sendmsg) for 2m30s - 30.2 GiB at 206 MiB/s
+  $1.78 egress + $0.00 NAT = $1.78   projected $30827.52/month
+  rates 2026-12-18 - first tier  |  71482 prefixes  |  NAT off
+
+WHAT                                    BYTES     SHARE     COST
++ api-server                         9.30 GiB     30.8%     $1.12
+- etl-worker                         18.4 GiB     60.9%     $0.37
+  - cross-region                     18.4 GiB     60.9%     $0.37
+      35.192.18.40                   18.4 GiB     60.9%     $0.37   gcp us-central1
++ grafana-agent                      2.10 GiB      7.0%     $0.25
++ (unattributed)                      410 MiB      1.3%     $0.05
+
+! 410 MiB (1%) could not be attached to a process; the totals include them
+```
+
+</details>
+
+<details>
+<summary>Azure, francecentral, behind a NAT Gateway: in-region storage still costs</summary>
+
+```text
+egresscost azure francecentral (francecentral-1)
+  ebpf (kernel 6.8.0, programs: egress, tcp_sendmsg, udp_sendmsg) for 3m05s - 33.0 GiB at 183 MiB/s
+  $0.70 egress + $1.49 NAT = $2.18   projected $30557.58/month
+  rates 2026-12-18 - first tier  |  71482 prefixes  |  NAT on
+
+WHAT                                    BYTES     SHARE     COST
+- sql-backup                         25.0 GiB     75.8%     $1.13
+  - intra-region                     25.0 GiB     75.8%     $1.13
+      20.209.12.36                   25.0 GiB     75.8%     $1.13   azure francecentral AzureStorage
++ web                                6.30 GiB     19.1%     $0.83
++ otel-collector                     1.20 GiB      3.6%     $0.16
++ (unattributed)                      512 MiB      1.5%     $0.07
+
+! 512 MiB (1%) could not be attached to a process; the totals include them
+```
+
+</details>
 
 ## Why
 
