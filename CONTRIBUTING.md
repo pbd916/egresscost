@@ -15,6 +15,47 @@ a vulnerability privately, as [SECURITY.md](SECURITY.md) says, not in an issue.
   prebuilt binary (`cargo binstall bpf-linker`). Most changes need neither.
 - macOS works for everything but live collection: use `egresscost replay`.
 
+## Build
+
+```sh
+git clone https://github.com/pbd916/egresscost
+cd egresscost
+
+# Kernel programs: nightly and bpf-linker's prebuilt binary, since
+# cargo install needs a matching system LLVM.
+rustup toolchain install nightly --component rust-src
+cargo binstall bpf-linker
+cargo xtask build-ebpf --release
+
+# Cloud IP ranges. Azure has no stable URL for its weekly file: download it and
+# pass it, or Azure addresses resolve as plain internet.
+cargo xtask fetch-data --azure ~/Downloads/ServiceTags_Public_20260824.json
+
+cargo build --release --features embed-bpf
+```
+
+Without `embed-bpf`, the binary reads the object from
+`/usr/lib/egresscost/egresscost.bpf.o` or from `--bpf-object`. That is the usual
+development build: `cargo check` and `cargo test` then need no bpf-linker.
+
+## Layout
+
+Only two crates touch the kernel. The rest is pure and builds on any OS, behind
+the `Collector` trait (`EbpfCollector` on Linux, `ReplayCollector` anywhere,
+`MockCollector` in tests).
+
+```mermaid
+flowchart TD
+  bin[egresscost<br/>CLI, interactive view, reports] --> collect
+  bin --> core
+  collect["egresscost-collect<br/>Linux loader, replay, mock"] --> core
+  collect --> abi
+  core["egresscost-core<br/>model, aggregation tree"] --> pricing
+  core --> abi
+  pricing["egresscost-pricing<br/>path classes, money"] --> netmap["egresscost-netmap<br/>IP → provider, region"]
+  ebpf["egresscost-ebpf<br/>kernel programs, own workspace"] --> abi["egresscost-abi<br/>no_std types shared with the kernel"]
+```
+
 ## Before opening a pull request
 
 ```sh
@@ -29,6 +70,28 @@ it, and the kernel tests on a real kernel.
 
 A change keeps [the invariants](AGENTS.md#the-invariants), which hold for
 people as well as agents. A new rate cites its source in `prices.toml`.
+
+## Scripts
+
+| Script | Does |
+|---|---|
+| `scripts/install-bpf-linker.sh` | installs bpf-linker against the LLVM that rustc uses |
+| `scripts/test-ebpf.sh` | builds the object if needed, runs preflight, then the kernel tests |
+| `scripts/demo-workload.sh` | generates some egress to look at |
+| `scripts/bench-overhead.sh` | measures what the kernel programs cost |
+
+`cargo bench -p egresscost --bench pipeline` runs the userspace benchmark;
+results, and what is not measured yet, are in
+[`docs/benchmarking.md`](docs/benchmarking.md).
+
+## CI
+
+| Workflow | Checks |
+|---|---|
+| `ci` | format, clippy `pedantic` as errors, tests on Linux and macOS, three Linux cross-builds, BPF type-check, MSRV, licences and advisories, coverage, docs, spelling, rate-table age |
+| `kernel` | builds the object, loads it into the runner's kernel, and checks byte counts and attribution against real traffic; on `main`, again under 5.15, 6.1, 6.6, 6.12 and 6.18 (LTS) and 7.3 (newest) |
+| `data` | weekly: fetches the IP-range files and fails if a provider changed their format; opens an issue when the rate table is over 90 days old |
+| `release` | on a `v*` tag: static musl binaries for x86-64 and aarch64, with checksums |
 
 ## Commits and pull requests
 
