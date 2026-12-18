@@ -207,7 +207,8 @@ tested by pressing keys and reading the state.
 - **YAML files start with `---`.**
 - **A downloaded tool is pinned by version and checked against its sha256,**
   like bpf-linker in `kernel` and `release`.
-- **The kernel matrix (5.15, 6.1, 6.6) runs on `main` only:** booting kernels
+- **The kernel matrix (the LTS kernels from 5.15, and the newest stable) runs
+  on `main`, or by hand, never on a pull request:** booting kernels
   under QEMU is slow, and its failures are about kernel support, not about the
   change.
 - **A new check is verified before it is added.** A check that fails for no
