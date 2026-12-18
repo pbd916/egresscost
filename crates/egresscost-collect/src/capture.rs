@@ -9,7 +9,7 @@ use std::io::{BufRead, Write};
 use std::net::IpAddr;
 
 use egresscost_abi::ProcKey;
-use egresscost_core::{ContainerRef, FlowDelta, FlowId, KernelStats, PodRef, ProcessMeta};
+use egresscost_core::{FlowDelta, FlowId, KernelStats, ProcessMeta};
 use serde::{Deserialize, Serialize};
 
 use crate::collector::{CollectError, Poll};
@@ -69,14 +69,6 @@ pub struct ProcessRecord {
     pub cmdline: Option<String>,
     #[serde(default)]
     pub container_id: Option<String>,
-    #[serde(default)]
-    pub container_name: Option<String>,
-    #[serde(default)]
-    pub pod_namespace: Option<String>,
-    #[serde(default)]
-    pub pod_name: Option<String>,
-    #[serde(default)]
-    pub pod_workload: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,18 +109,6 @@ impl DeltaRecord {
 
 impl ProcessRecord {
     fn split(&self) -> (ProcKey, ProcessMeta) {
-        let container = self.container_id.as_ref().map(|id| ContainerRef {
-            id: id.clone(),
-            name: self.container_name.clone(),
-            pod: match (&self.pod_namespace, &self.pod_name) {
-                (Some(ns), Some(name)) => Some(PodRef {
-                    namespace: ns.clone(),
-                    name: name.clone(),
-                    workload: self.pod_workload.clone(),
-                }),
-                _ => None,
-            },
-        });
         (
             ProcKey {
                 tgid: self.tgid,
@@ -137,23 +117,18 @@ impl ProcessRecord {
             ProcessMeta {
                 comm: self.comm.clone(),
                 cmdline: self.cmdline.clone(),
-                container,
+                container_id: self.container_id.clone(),
             },
         )
     }
 
     fn join(key: ProcKey, meta: &ProcessMeta) -> Self {
-        let pod = meta.container.as_ref().and_then(|c| c.pod.as_ref());
         Self {
             tgid: key.tgid,
             start_time_ns: key.start_time_ns,
             comm: meta.comm.clone(),
             cmdline: meta.cmdline.clone(),
-            container_id: meta.container.as_ref().map(|c| c.id.clone()),
-            container_name: meta.container.as_ref().and_then(|c| c.name.clone()),
-            pod_namespace: pod.map(|p| p.namespace.clone()),
-            pod_name: pod.map(|p| p.name.clone()),
-            pod_workload: pod.and_then(|p| p.workload.clone()),
+            container_id: meta.container_id.clone(),
         }
     }
 }
@@ -287,15 +262,7 @@ mod tests {
                 ProcessMeta {
                     comm: Some("nginx".into()),
                     cmdline: Some("nginx: worker".into()),
-                    container: Some(ContainerRef {
-                        id: "abc".into(),
-                        name: Some("web".into()),
-                        pod: Some(PodRef {
-                            namespace: "prod".into(),
-                            name: "web-0".into(),
-                            workload: Some("web".into()),
-                        }),
-                    }),
+                    container_id: Some("abc".into()),
                 },
             )],
             stats: KernelStats {

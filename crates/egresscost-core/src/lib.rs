@@ -9,5 +9,5 @@ pub mod flow;
 pub mod snapshot;
 
 pub use aggregate::Aggregator;
-pub use flow::{ContainerRef, FlowDelta, FlowId, KernelStats, PodRef, ProcessMeta};
+pub use flow::{FlowDelta, FlowId, KernelStats, ProcessMeta};
 pub use snapshot::{Dimension, Node, Pivot, Snapshot, SnapshotContext, Totals, Warning};

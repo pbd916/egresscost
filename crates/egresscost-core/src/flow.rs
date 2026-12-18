@@ -26,23 +26,8 @@ pub struct FlowDelta {
 pub struct ProcessMeta {
     pub comm: Option<String>,
     pub cmdline: Option<String>,
-    pub container: Option<ContainerRef>,
-}
-
-/// The container a process belongs to, when we can tell.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ContainerRef {
-    pub id: String,
-    pub name: Option<String>,
-    pub pod: Option<PodRef>,
-}
-
-/// The Kubernetes pod a container belongs to, when the node agent can see it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct PodRef {
-    pub namespace: String,
-    pub name: String,
-    pub workload: Option<String>,
+    /// The id of the container the process runs in, read from its cgroup.
+    pub container_id: Option<String>,
 }
 
 /// Counters read from the kernel alongside the flow map. These are how the

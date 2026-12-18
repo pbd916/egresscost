@@ -79,7 +79,7 @@ fn populated(flows: usize, processes: usize) -> Aggregator {
             ProcessMeta {
                 comm: Some(format!("worker-{i}")),
                 cmdline: Some(format!("/usr/bin/worker-{i} --serve")),
-                container: None,
+                container_id: None,
             },
         );
     }
