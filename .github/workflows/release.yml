@@ -1,25 +1,66 @@
 ---
 name: release
 
+# Merging a version bump releases it. When the version in Cargo.toml has no tag
+# yet, this builds it, tags the commit and publishes the release, with the
+# version's section of CHANGELOG.md as its notes. Started by hand, it only
+# builds: a dry run that publishes nothing.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: [Cargo.toml]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Tag to build, for a dry run'
-        required: true
 
 permissions:
-  contents: write
+  contents: read
+
+# Two pushes in a row must not race to publish the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: is this version released yet
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$version" || { echo "no version in [workspace.package]"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" \
+            --jq "[.[] | select(.ref == \"refs/tags/v$version\")] | length")
+          if [ "$tagged" != 0 ]; then
+            echo "v$version is already released"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Fail here, before any build minute, when the notes are missing.
+          grep -q "^## \[$version\] - " CHANGELOG.md \
+            || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+          echo "new=true" >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.target }}
+    needs: version
+    if: needs.version.outputs.new == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +71,8 @@ jobs:
             packages: musl-tools gcc-aarch64-linux-gnu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: toolchains
         run: |
@@ -75,24 +118,24 @@ jobs:
             --features embed-bpf \
             --target ${{ matrix.target }}
 
+      - name: the binary is the version being released
+        # Only the native architecture runs here.
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: test "$(./target/x86_64-unknown-linux-musl/release/egresscost --version)" = "egresscost $VERSION"
+
       - name: package
-        id: package
+        env:
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          version="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
-          name="egresscost-${version}-${{ matrix.target }}"
+          name="egresscost-v$VERSION-$TARGET"
           mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/release/egresscost" "dist/$name/"
-          cp README.md LICENSE-APACHE LICENSE-MIT "dist/$name/" 2>/dev/null || true
-          cp data/pricing/prices.toml "dist/$name/"
+          cp "target/$TARGET/release/egresscost" README.md LICENSE-MIT \
+            data/pricing/prices.toml "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
-          echo "archive=dist/$name.tar.gz" >> "$GITHUB_OUTPUT"
-
-      - name: the packaged binary runs
-        # A release that cannot print its own version is not a release. Only
-        # meaningful for the native architecture.
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: ./target/${{ matrix.target }}/release/egresscost --version
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -103,36 +146,58 @@ jobs:
 
   publish:
     name: publish
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [version, build]
+    if: github.event_name == 'push' && needs.version.outputs.new == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
 
-      - name: release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - name: notes from the changelog
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # The version's section, without its heading, up to the next one.
+          awk -v heading="## [$VERSION] - " '
+            index($0, heading) == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on
+          ' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
+
+          ---
+
+          Static binaries, with the eBPF programs and the cloud IP ranges compiled
+          in. They need Linux 5.12 or newer with BTF, and cgroup v2: run
+          `egresscost preflight` first. Prefer capabilities to root:
+
+          ```
+          sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep ./egresscost
+          ```
+
+          `prices.toml` holds published list prices, dated. For negotiated rates,
+          copy it, edit it, and pass `--prices`.
+
+          Azure's IP ranges are not inside: Microsoft moves its file every week.
+          Build a table with `cargo xtask fetch-data --azure <file>` and pass it
+          with `--ranges data/compiled/ranges.bin`.
+          EOF
+
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
+          tag_name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          body_path: notes.md
+          fail_on_unmatched_files: true
           files: |
             dist/*.tar.gz
             dist/*.sha256
-          generate_release_notes: true
-          body: |
-            Static binaries with the eBPF programs and the cloud IP ranges
-            compiled in. Nothing to install alongside them.
-
-            **Kernel 5.12 or newer**, cgroup v2, and BTF. Run
-            `egresscost preflight` first if unsure.
-
-            Prefer capabilities to root:
-
-            ```
-            sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep ./egresscost
-            ```
-
-            Rates in `prices.toml` are published list prices, retrieved on the
-            date in the file. If you have negotiated rates, copy it, edit it,
-            and pass `--prices`.
