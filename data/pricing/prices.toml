@@ -32,8 +32,12 @@ inter_cloud = "0.09"
 cross_region = "0.02"
 # Between availability zones, charged in each direction.
 cross_az = "0.01"
-# A public AWS endpoint in our own region, such as in-region S3.
+# A public AWS endpoint in our own region, such as in-region S3. CloudFront is
+# priced here too: AWS charges nothing for what EC2 sends to it.
 intra_region = "0.00"
+# The public or Elastic IP of an instance or load balancer in our own region,
+# charged in each direction.
+public_ip = "0.01"
 # NAT Gateway data processing, charged on every byte through the gateway
 # regardless of whether the transfer itself is free.
 nat_processing = "0.045"

@@ -248,6 +248,7 @@ pub fn run_prices(setup: &Setup) {
             PathClass::CrossRegion,
             PathClass::CrossAz,
             PathClass::IntraRegion,
+            PathClass::PublicIp,
         ] {
             match table.rate(provider, &region, class) {
                 Some(rate) => println!(
@@ -255,6 +256,8 @@ pub fn run_prices(setup: &Setup) {
                     class.label(),
                     crate::format::usd_rate(rate.cost_for_bytes(gib))
                 ),
+                // Only AWS tags the addresses of its instances.
+                None if class == PathClass::PublicIp => {}
                 None => println!("  {:<14} no rate", class.label()),
             }
         }

@@ -16,7 +16,12 @@ pub enum PathClass {
     /// Different AZ, same region. Charged, and the line people forget.
     CrossAz,
     /// A public endpoint of our own provider in our own region, such as S3.
+    /// `CloudFront` counts as one: AWS bills an origin nothing for what it
+    /// sends there.
     IntraRegion,
+    /// The public address of an instance or a load balancer of our provider,
+    /// in our own region. AWS bills it in each direction.
+    PublicIp,
     /// Our provider, a different region.
     CrossRegion,
     /// The public internet.
@@ -61,6 +66,7 @@ impl PathClass {
             Self::IntraAz => "intra-az",
             Self::CrossAz => "cross-az",
             Self::IntraRegion => "intra-region",
+            Self::PublicIp => "public-ip",
             Self::CrossRegion => "cross-region",
             Self::Internet => "internet",
             Self::InterCloud => "inter-cloud",
@@ -181,6 +187,11 @@ impl Classifier {
         match resolved {
             None => PathClass::Internet,
             Some(d) if d.provider != our_provider => PathClass::InterCloud,
+            // CloudFront prefixes sit in no region, so this comes first.
+            Some(d) if d.service.is_some_and(|s| s.starts_with("CLOUDFRONT")) => {
+                PathClass::IntraRegion
+            }
+            Some(d) if d.region == our_region && d.service == Some("EC2") => PathClass::PublicIp,
             Some(d) if d.region == our_region => PathClass::IntraRegion,
             Some(_) => PathClass::CrossRegion,
         }

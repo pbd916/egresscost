@@ -37,6 +37,7 @@ struct RateSet {
     cross_region: Option<Money>,
     cross_az: Option<Money>,
     intra_region: Option<Money>,
+    public_ip: Option<Money>,
     nat_processing: Option<Money>,
 }
 
@@ -48,6 +49,7 @@ impl RateSet {
             PathClass::CrossRegion => self.cross_region,
             PathClass::CrossAz => self.cross_az,
             PathClass::IntraRegion => self.intra_region,
+            PathClass::PublicIp => self.public_ip,
             // Free by construction, or unpriceable. Neither has a table entry,
             // and inventing one would blur the difference.
             PathClass::Local | PathClass::IntraAz | PathClass::PrivateUnknown => None,
