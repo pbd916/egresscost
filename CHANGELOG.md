@@ -23,6 +23,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `bpf_link_create`, which the kernel refuses with EINVAL, so nothing was
   counted.
 - A load or attach error now carries the errno.
+- The manifest declares MIT, the one license the repository ships, and
+  points at the repository where it lives.
 
 ## [0.1.0] - 2026-08-28
 
