@@ -10,7 +10,7 @@
 //! audit, and no TLS stack for a request that never leaves the host.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::time::Duration;
 
 use egresscost_netmap::Provider;
@@ -27,6 +27,9 @@ const METADATA_ADDR: &str = "169.254.169.254:80";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detection {
     pub identity: HostIdentity,
+    /// The address the provider maps onto this instance, when it has one.
+    /// Its traffic to the internet then needs no NAT Gateway.
+    pub public_ip: Option<IpAddr>,
     /// How it was found, or why it was not.
     pub source: String,
 }
@@ -36,6 +39,7 @@ impl Detection {
     pub fn unknown(reason: impl Into<String>) -> Self {
         Self {
             identity: HostIdentity::default(),
+            public_ip: None,
             source: reason.into(),
         }
     }
@@ -181,6 +185,16 @@ fn detect_aws(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
     .ok()?;
     let az = az.trim();
     let region = aws_region_from_az(az)?;
+    // Not found on an instance without one.
+    let public_ip = http_get(
+        addr,
+        "GET",
+        "/latest/meta-data/public-ipv4",
+        &[("X-aws-ec2-metadata-token", token.trim())],
+        timeout,
+    )
+    .ok()
+    .and_then(|ip| ip.trim().parse().ok());
 
     Some(Detection {
         identity: HostIdentity {
@@ -188,6 +202,7 @@ fn detect_aws(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
             region: Some(region),
             availability_zone: Some(az.to_owned()),
         },
+        public_ip,
         source: "AWS IMDSv2".into(),
     })
 }
@@ -202,6 +217,15 @@ fn detect_gcp(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
     )
     .ok()?;
     let (zone, region) = gcp_zone_and_region(&body)?;
+    let public_ip = http_get(
+        addr,
+        "GET",
+        "/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip",
+        &[("Metadata-Flavor", "Google")],
+        timeout,
+    )
+    .ok()
+    .and_then(|ip| ip.trim().parse().ok());
 
     Some(Detection {
         identity: HostIdentity {
@@ -209,6 +233,7 @@ fn detect_gcp(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
             region: Some(region),
             availability_zone: Some(zone),
         },
+        public_ip,
         source: "GCP metadata server".into(),
     })
 }
@@ -230,6 +255,9 @@ fn detect_azure(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
             region: Some(location),
             availability_zone: zone,
         },
+        // Not read: a NAT Gateway on the subnet takes the outbound traffic of
+        // a VM even when the VM has a public address of its own.
+        public_ip: None,
         source: "Azure IMDS".into(),
     })
 }
