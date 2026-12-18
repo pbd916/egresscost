@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unparseable_prefix_is_reported_rather_than_dropped() {
+    fn an_unparsable_prefix_is_reported_rather_than_dropped() {
         // A silently dropped prefix means real cloud traffic resolves as
         // internet and gets priced at the wrong rate.
         let json = r#"{"prefixes":[
