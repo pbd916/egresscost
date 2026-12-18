@@ -307,7 +307,11 @@ fn remember_name(tgid: u32) {
 fn socket_cookie_of_skb(ctx: &SkBuffContext) -> u64 {
     // SAFETY: the helper accepts a `struct __sk_buff *` for socket-aware
     // program types, which cgroup_skb is.
-    unsafe { aya_ebpf::helpers::generated::bpf_get_socket_cookie(ctx.skb.skb.cast()) }
+    unsafe {
+        aya_ebpf::helpers::generated::bpf_get_socket_cookie(
+            aya_ebpf::EbpfContext::as_ptr(ctx).cast(),
+        )
+    }
 }
 
 fn socket_cookie_of_sock(sk: *const core::ffi::c_void) -> u64 {
