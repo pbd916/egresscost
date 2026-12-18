@@ -18,7 +18,8 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
 use egresscost_collect::ebpf::{self, EbpfCollector, EbpfConfig};
@@ -27,6 +28,10 @@ use egresscost_collect::Collector;
 /// Payload pushed through the socket. Large enough that header overhead is a
 /// small fraction, small enough to finish instantly.
 const PAYLOAD: usize = 4 * 1024 * 1024;
+
+/// Where the payload goes. Not 127.0.0.1, which the ACKs coming back go to,
+/// so the payload's own bytes can be told apart.
+const SINK: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
 
 fn object() -> std::borrow::Cow<'static, [u8]> {
     ebpf::load_object(None).unwrap_or_else(|message| {
@@ -39,10 +44,26 @@ fn collector() -> EbpfCollector {
         .expect("loading and attaching the programs")
 }
 
-/// Sends `PAYLOAD` bytes over loopback and returns when the peer has read them.
-fn generate_traffic() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+/// Sends `PAYLOAD` bytes to `SINK` and returns when the peer has read them.
+/// With `mss`, the sender cuts its segments to that size.
+fn generate_traffic(mss: Option<libc::c_int>) {
+    let listener = TcpListener::bind((SINK, 0)).expect("bind");
     let port = listener.local_addr().unwrap().port();
+    if let Some(mss) = mss {
+        // The listener advertises this MSS in its SYN-ACK, and the sender
+        // keeps to it.
+        // SAFETY: a valid socket, and a pointer to an int of the size given.
+        let rc = unsafe {
+            libc::setsockopt(
+                listener.as_raw_fd(),
+                libc::IPPROTO_TCP,
+                libc::TCP_MAXSEG,
+                std::ptr::from_ref(&mss).cast(),
+                std::mem::size_of_val(&mss) as libc::socklen_t,
+            )
+        };
+        assert_eq!(rc, 0, "TCP_MAXSEG: {}", std::io::Error::last_os_error());
+    }
 
     let reader = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept");
@@ -57,7 +78,7 @@ fn generate_traffic() {
         total
     });
 
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    let mut stream = TcpStream::connect((SINK, port)).expect("connect");
     let block = vec![0xa5u8; 64 * 1024];
     let mut sent = 0;
     while sent < PAYLOAD {
@@ -116,7 +137,7 @@ fn egress_bytes_are_counted_and_attributed_to_this_process() {
 
     // Drain anything counted before the test started.
     let _ = collector.poll().expect("initial drain");
-    generate_traffic();
+    generate_traffic(None);
 
     let deltas = poll_until(&mut collector, Duration::from_secs(10), |seen| {
         seen.iter()
@@ -149,11 +170,45 @@ fn egress_bytes_are_counted_and_attributed_to_this_process() {
         "counted {counted} bytes for a {payload} byte payload: far more than header overhead"
     );
 
-    let loopback = std::net::IpAddr::from(std::net::Ipv4Addr::LOCALHOST);
     assert!(
-        mine.iter().any(|d| d.id.dest == loopback),
+        mine.iter().any(|d| d.id.dest == IpAddr::V4(SINK)),
         "the destination should be read off the packet; saw {:?}",
         mine.iter().map(|d| d.id.dest).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+#[ignore = "needs Linux, a compiled eBPF object, and CAP_BPF"]
+fn every_segment_of_a_gso_packet_is_counted_with_its_headers() {
+    // With a 1000 byte MSS the stack still sends GSO packets of up to 64 KiB,
+    // about 65 segments each. Counting one set of headers per GSO packet
+    // stays far below this floor of 40 header bytes per segment.
+    const MSS: u64 = 1000;
+    let mut collector = collector();
+    let me = std::process::id();
+    let _ = collector.poll().expect("initial drain");
+    generate_traffic(Some(MSS as libc::c_int));
+
+    let payload = PAYLOAD as u64;
+    let floor = payload + payload / MSS * 40;
+    let sent = |seen: &[egresscost_core::FlowDelta]| -> (u64, u64) {
+        seen.iter()
+            .filter(|d| d.id.proc.tgid == me && d.id.dest == IpAddr::V4(SINK))
+            .fold((0, 0), |(b, p), d| (b + d.bytes, p + d.packets))
+    };
+    let deltas = poll_until(&mut collector, Duration::from_secs(10), |seen| {
+        sent(seen).0 >= floor
+    });
+
+    let (bytes, packets) = sent(&deltas);
+    assert!(
+        bytes >= floor,
+        "counted {bytes} bytes for {payload} sent in segments of {MSS}: \
+         the headers of some segments are missing"
+    );
+    assert!(
+        packets >= payload / MSS,
+        "counted {packets} packets for {payload} bytes in segments of {MSS}"
     );
 }
 
@@ -163,7 +218,7 @@ fn the_process_name_comes_back_from_the_kernel() {
     let mut collector = collector();
     let me = std::process::id();
     let _ = collector.poll().expect("initial drain");
-    generate_traffic();
+    generate_traffic(None);
 
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut name = None;
@@ -197,7 +252,7 @@ fn a_recycled_pid_is_not_merged_with_its_predecessor() {
 
     let mut identities = std::collections::HashMap::new();
     for _ in 0..3 {
-        generate_traffic();
+        generate_traffic(None);
         for delta in collector.poll().expect("poll").deltas {
             if delta.id.proc.tgid == 0 {
                 continue;
@@ -225,7 +280,7 @@ fn draining_the_map_does_not_report_the_same_bytes_twice() {
     // would re-report every flow and the totals would grow without traffic.
     let mut collector = collector();
     let _ = collector.poll().expect("initial drain");
-    generate_traffic();
+    generate_traffic(None);
 
     let first: u64 = collector
         .poll()
