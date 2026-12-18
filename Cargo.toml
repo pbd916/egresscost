@@ -19,8 +19,6 @@ edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/cbernet/egresscost"
-homepage = "https://github.com/cbernet/egresscost"
-authors = ["egresscost contributors"]
 
 [workspace.dependencies]
 egresscost-abi = { path = "crates/egresscost-abi", version = "0.1.0" }
