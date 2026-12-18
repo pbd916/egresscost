@@ -340,6 +340,30 @@ mod tests {
     }
 
     #[test]
+    fn ec2_beats_amazon_and_yields_to_a_service_carved_from_it() {
+        // Only the EC2 tag says an address is billed as a public IP, so the
+        // order of the provider's file must not drop it.
+        let tag = |order: &[&str]| {
+            let mut b = NetMapBuilder::new();
+            for &service in order {
+                b.insert(
+                    pfx("3.80.0.0/12"),
+                    Provider::Aws,
+                    "us-east-1",
+                    Some(service),
+                );
+            }
+            let map = b.build();
+            map.lookup(ip("3.80.0.1"))
+                .and_then(|d| d.service.map(str::to_owned))
+        };
+        assert_eq!(tag(&["AMAZON", "EC2"]).as_deref(), Some("EC2"));
+        assert_eq!(tag(&["EC2", "AMAZON"]).as_deref(), Some("EC2"));
+        assert_eq!(tag(&["EC2", "CODEBUILD"]).as_deref(), Some("CODEBUILD"));
+        assert_eq!(tag(&["CODEBUILD", "EC2"]).as_deref(), Some("CODEBUILD"));
+    }
+
+    #[test]
     fn reports_the_prefix_that_matched() {
         let mut b = NetMapBuilder::new();
         b.insert(pfx("52.0.0.0/8"), Provider::Aws, "us-east-1", Some("EC2"));
