@@ -34,17 +34,19 @@ jobs:
       - name: nightly with rust-src
         run: rustup toolchain install nightly --component rust-src --profile minimal
 
-      - name: LLVM, which bpf-linker links against
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y llvm-dev libclang-dev libpolly-19-dev
-
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: bpf-linker
 
+      # The release binary has LLVM built in. `cargo install` would link against
+      # the system LLVM, which is older than the one bpf-linker and nightly use.
       - name: bpf-linker
-        run: cargo install bpf-linker --locked
+        run: |
+          curl -fsSLo bpf-linker.tar.zst https://github.com/aya-rs/bpf-linker/releases/download/v0.13.0/bpf-linker-x86_64-unknown-linux-musl.tar.zst
+          echo "0e9b2b30f68898177f1cb6f0ecbfa909a82479473a49a0ef66529fd088e3e410  bpf-linker.tar.zst" | sha256sum -c
+          tar --zstd -xf bpf-linker.tar.zst -C ~/.cargo/bin
+          rm bpf-linker.tar.zst
+          bpf-linker --version
 
       - name: build
         run: cargo xtask build-ebpf --release
