@@ -2,6 +2,10 @@
 # Not typos.
 "aya" = "aya"
 "ba" = "ba"
+# The terminal UI crate.
+"ratatui" = "ratatui"
+# A misspelt flag, on purpose: tests check that it is refused.
+"regoin" = "regoin"
 
 [files]
 extend-exclude = [
