@@ -6,6 +6,20 @@ subjects is not a changelog.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The minimum supported Rust is 1.98, which aya 0.16 requires; it was 1.88.
+  The pinned toolchain moves from 1.90.0 to 1.100.1.
+- The rate table is refreshed: retrieved 2026-12-18.
+- The README's example runs in eu-west-3, Paris.
+
+### Fixed
+
+- NAT Gateway processing in eu-west-3 costs $0.05 per GiB, not the $0.045 of
+  the US regions.
+
 ## [0.1.0] - 2026-08-28
 
 ### Added
