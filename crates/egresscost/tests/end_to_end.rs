@@ -17,13 +17,9 @@ const CAPTURE: &str = r#"{"version":1,"tool_version":"0.1.0","collector":"ebpf",
 "#;
 
 fn binary() -> std::path::PathBuf {
-    // The test binary sits next to the one under test.
-    let mut path = std::env::current_exe().expect("test binary path");
-    path.pop();
-    if path.ends_with("deps") {
-        path.pop();
-    }
-    path.join(format!("egresscost{}", std::env::consts::EXE_SUFFIX))
+    // Cargo builds the binary for integration tests and says where it is: the
+    // test binary no longer sits next to it.
+    std::path::PathBuf::from(env!("CARGO_BIN_EXE_egresscost"))
 }
 
 struct Capture {
