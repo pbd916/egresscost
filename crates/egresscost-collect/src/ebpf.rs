@@ -108,7 +108,7 @@ impl EbpfCollector {
                 .map_err(|e: aya::programs::ProgramError| LoadError::Load(e.to_string()))?;
             program
                 .load()
-                .map_err(|e| LoadError::Verifier(REQUIRED_PROGRAM, e.to_string()))?;
+                .map_err(|e| LoadError::Verifier(REQUIRED_PROGRAM, with_causes(&e)))?;
 
             let cgroup = std::fs::File::open(&config.cgroup_path).map_err(|e| {
                 LoadError::Cgroup(config.cgroup_path.display().to_string(), e.to_string())
@@ -119,7 +119,7 @@ impl EbpfCollector {
                     CgroupSkbAttachType::Egress,
                     CgroupAttachMode::AllowMultiple,
                 )
-                .map_err(|e| LoadError::Attach(REQUIRED_PROGRAM, e.to_string()))?;
+                .map_err(|e| LoadError::Attach(REQUIRED_PROGRAM, with_causes(&e)))?;
             links.push(LinkHandle::CgroupSkb(link));
             attached.push(REQUIRED_PROGRAM);
         }
@@ -329,8 +329,21 @@ fn attach_fentry(
         .map_err(|e: aya::programs::ProgramError| e.to_string())?;
     program
         .load(kernel_fn, type_info)
-        .map_err(|e| e.to_string())?;
-    program.attach().map_err(|e| e.to_string())
+        .map_err(|e| with_causes(&e))?;
+    program.attach().map_err(|e| with_causes(&e))
+}
+
+/// aya puts the errno in the source of its error, not in its message, and the
+/// errno is what says why the kernel refused.
+fn with_causes(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    message
 }
 
 fn clock_ticks_per_sec() -> u64 {
