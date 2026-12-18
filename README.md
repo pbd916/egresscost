@@ -105,7 +105,7 @@ Details and error bars: [`docs/capture-model.md`](docs/capture-model.md).
 | Kernel | 5.12 or newer, with BTF (`/sys/kernel/btf/vmlinux`) |
 | cgroups | v2 |
 | Privileges | `CAP_BPF`, `CAP_PERFMON` and `CAP_NET_ADMIN`; root is not needed |
-| Architectures | x86-64, aarch64 |
+| Architectures | x86-64, ARM64 |
 
 Amazon Linux 2 (5.10) and RHEL 8 (4.18) are too old; AL2023, RHEL 9, Ubuntu
 22.04, Debian 12 and current managed Kubernetes nodes are fine.
@@ -114,7 +114,7 @@ Amazon Linux 2 (5.10) and RHEL 8 (4.18) are too old; AL2023, RHEL 9, Ubuntu
 ## Install
 
 Each [release](https://github.com/pbd916/egresscost/releases) has static
-binaries for x86-64 and aarch64, with the eBPF programs and the cloud IP ranges
+binaries for x86-64 and ARM64, with the eBPF programs and the cloud IP ranges
 inside:
 
 ```sh
