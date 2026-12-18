@@ -1,3 +1,4 @@
+---
 name: kernel
 
 # Building the eBPF object needs a nightly toolchain and bpf-linker, and running

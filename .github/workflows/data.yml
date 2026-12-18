@@ -1,3 +1,4 @@
+---
 name: data
 
 # The cloud IP-range files are build inputs, not repository contents: a few
