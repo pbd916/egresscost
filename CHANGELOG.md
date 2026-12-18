@@ -8,6 +8,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-18
+
 ### Added
 
 - A `public-ip` path, for AWS traffic to the public or Elastic IP of an
@@ -59,7 +61,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   interface, so every one was charged.
 - A rate table with a negative rate is refused when it loads.
 
-## [0.1.0] - 2026-08-28
+## [0.0.1] - 2026-08-28
 
 ### Added
 
