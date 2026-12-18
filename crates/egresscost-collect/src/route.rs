@@ -153,6 +153,16 @@ mod tests {
     }
 
     #[test]
+    fn an_instance_with_its_own_public_address_is_charged_no_nat() {
+        // Its interface still holds a private address, which alone reads as
+        // NAT. Forcing NAT on still wins.
+        let decision = detect_egress_via_nat(NatMode::Auto, Some(ip("54.1.2.3")));
+        assert!(!decision.via_nat);
+        assert!(decision.reason.contains("54.1.2.3"), "{}", decision.reason);
+        assert!(detect_egress_via_nat(NatMode::On, Some(ip("54.1.2.3"))).via_nat);
+    }
+
+    #[test]
     fn automatic_detection_explains_itself() {
         // Whatever this host looks like, the reason must name the address the
         // decision was made from -- an unexplained NAT charge is a bug report.
