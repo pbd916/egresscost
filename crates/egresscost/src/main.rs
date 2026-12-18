@@ -126,7 +126,12 @@ extern "C" fn on_interrupt(_signal: libc::c_int) {
 fn install_interrupt_handler() {
     // SAFETY: registers a plain function pointer as the SIGINT handler. The
     // handler touches only an atomic and `_exit`.
-    let previous = unsafe { libc::signal(libc::SIGINT, on_interrupt as libc::sighandler_t) };
+    let previous = unsafe {
+        libc::signal(
+            libc::SIGINT,
+            on_interrupt as extern "C" fn(libc::c_int) as libc::sighandler_t,
+        )
+    };
     if previous == libc::SIG_ERR {
         tracing::warn!("could not install an interrupt handler; ctrl-c will not flush the capture");
     }
