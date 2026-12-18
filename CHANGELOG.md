@@ -8,24 +8,54 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A `public-ip` path, for AWS traffic to the public or Elastic IP of an
+  instance or load balancer in the same region, at $0.01 per GiB. It was
+  priced as free intra-region traffic.
+
 ### Changed
 
-- The minimum supported Rust is 1.98, which aya 0.16 requires; it was 1.88.
+- The minimum supported Rust is 1.98, which Aya 0.16 requires; it was 1.88.
   The pinned toolchain moves from 1.90.0 to 1.100.1.
 - The rate table is refreshed: retrieved 2026-12-18.
 - The README has an example for each cloud: AWS in `eu-west-3`, GCP in
   `europe-west9`, Azure in `francecentral`.
+- Every IP protocol is counted, not only TCP and UDP, and a flow is keyed by
+  process and destination alone: port and protocol do not change the price.
+  The capture format moves to version 2, and older captures are refused.
+- The interactive view prices the flows after a poll or a change of grouping,
+  not on every frame.
+
+### Removed
+
+- The pod grouping, and container names: nothing filled them. Containers are
+  labelled by the first 12 characters of their id.
 
 ### Fixed
 
 - NAT Gateway processing in `eu-west-3` costs $0.05 per GiB, not the $0.045
   of the US regions.
-- The egress program attaches again. aya 0.16 passed BPF_F_ALLOW_MULTI to
+- The egress program attaches again. Aya 0.16 passed BPF_F_ALLOW_MULTI to
   `bpf_link_create`, which the kernel refuses with EINVAL, so nothing was
   counted.
 - A load or attach error now carries the errno.
-- The manifest declares MIT, the one license the repository ships, and
-  points at the repository where it lives.
+- Every manifest declares MIT, the one license the repository ships; the
+  kernel crate's said Apache-2.0 OR MIT. The workspace points at the
+  repository where it lives.
+- A large TCP or UDP send that GSO cuts into segments counts the headers of
+  every segment, not of the first alone.
+- A full flow map no longer evicts counted flows: it refuses new ones, and a
+  warning gives the bytes the totals miss. As an LRU, it lost them silently.
+- A process that reuses a PID gets its own row. The identity cached for a PID
+  could hand it the cost of the PID's previous holder; it is now read from
+  `/proc` on every poll.
+- Traffic to CloudFront is free, as AWS bills it from EC2. It was priced as
+  cross-region.
+- `--nat auto` charges no NAT processing to an AWS or GCP instance with a
+  public address of its own. Every instance has a private address on its
+  interface, so every one was charged.
+- A rate table with a negative rate is refused when it loads.
 
 ## [0.1.0] - 2026-08-28
 
