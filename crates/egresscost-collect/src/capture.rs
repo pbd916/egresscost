@@ -8,14 +8,14 @@
 use std::io::{BufRead, Write};
 use std::net::IpAddr;
 
-use egresscost_abi::{ProcKey, Proto};
+use egresscost_abi::ProcKey;
 use egresscost_core::{ContainerRef, FlowDelta, FlowId, KernelStats, PodRef, ProcessMeta};
 use serde::{Deserialize, Serialize};
 
 use crate::collector::{CollectError, Poll};
 
 /// Bumped whenever the format changes in a way older readers cannot handle.
-pub const CAPTURE_VERSION: u32 = 1;
+pub const CAPTURE_VERSION: u32 = 2;
 
 /// First line of every capture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,8 +55,6 @@ pub struct DeltaRecord {
     #[serde(default)]
     pub cgroup_id: u64,
     pub dest: IpAddr,
-    pub dport: u16,
-    pub proto: String,
     pub bytes: u64,
     pub packets: u64,
 }
@@ -89,22 +87,11 @@ pub struct StatsRecord {
     pub unattributed_bytes: u64,
     #[serde(default)]
     pub flow_map_full: u64,
-    #[serde(default)]
-    pub unsupported_proto: u64,
 }
 
 impl DeltaRecord {
-    fn to_delta(&self) -> Result<FlowDelta, CollectError> {
-        let proto = match self.proto.as_str() {
-            "tcp" => Proto::Tcp,
-            "udp" => Proto::Udp,
-            other => {
-                return Err(CollectError::Malformed(format!(
-                    "unknown protocol {other:?}"
-                )))
-            }
-        };
-        Ok(FlowDelta {
+    fn to_delta(&self) -> FlowDelta {
+        FlowDelta {
             id: FlowId {
                 proc: ProcKey {
                     tgid: self.tgid,
@@ -112,12 +99,10 @@ impl DeltaRecord {
                 },
                 cgroup_id: self.cgroup_id,
                 dest: self.dest,
-                dport: self.dport,
-                proto,
             },
             bytes: self.bytes,
             packets: self.packets,
-        })
+        }
     }
 
     fn from_delta(d: &FlowDelta) -> Self {
@@ -126,8 +111,6 @@ impl DeltaRecord {
             start_time_ns: d.id.proc.start_time_ns,
             cgroup_id: d.id.cgroup_id,
             dest: d.id.dest,
-            dport: d.id.dport,
-            proto: d.id.proto.as_str().to_owned(),
             bytes: d.bytes,
             packets: d.packets,
         }
@@ -179,21 +162,17 @@ impl ProcessRecord {
 
 impl CaptureFrame {
     /// Turns a recorded frame back into what a collector would have returned.
-    pub fn to_poll(&self) -> Result<Poll, CollectError> {
-        Ok(Poll {
-            deltas: self
-                .deltas
-                .iter()
-                .map(DeltaRecord::to_delta)
-                .collect::<Result<_, _>>()?,
+    #[must_use]
+    pub fn to_poll(&self) -> Poll {
+        Poll {
+            deltas: self.deltas.iter().map(DeltaRecord::to_delta).collect(),
             processes: self.processes.iter().map(ProcessRecord::split).collect(),
             stats: KernelStats {
                 unattributed_packets: self.stats.unattributed_packets,
                 unattributed_bytes: self.stats.unattributed_bytes,
                 flow_map_full: self.stats.flow_map_full,
-                unsupported_proto: self.stats.unsupported_proto,
             },
-        })
+        }
     }
 
     #[must_use]
@@ -210,7 +189,6 @@ impl CaptureFrame {
                 unattributed_packets: poll.stats.unattributed_packets,
                 unattributed_bytes: poll.stats.unattributed_bytes,
                 flow_map_full: poll.stats.flow_map_full,
-                unsupported_proto: poll.stats.unsupported_proto,
             },
         }
     }
@@ -301,8 +279,6 @@ mod tests {
                     },
                     cgroup_id: 42,
                     dest: "52.217.1.1".parse().unwrap(),
-                    dport: 443,
-                    proto: Proto::Tcp,
                 },
                 bytes: 1_000,
                 packets: 3,
@@ -356,7 +332,7 @@ mod tests {
         let original = poll();
         let frame = CaptureFrame::from_poll(500, &original);
         let (_, frames) = round_trip(std::slice::from_ref(&frame));
-        assert_eq!(frames[0].to_poll().unwrap(), original);
+        assert_eq!(frames[0].to_poll(), original);
     }
 
     #[test]
@@ -365,7 +341,7 @@ mod tests {
         p.deltas[0].id.dest = "2600:1f18::1".parse().unwrap();
         let frame = CaptureFrame::from_poll(0, &p);
         let (_, frames) = round_trip(std::slice::from_ref(&frame));
-        assert_eq!(frames[0].to_poll().unwrap(), p);
+        assert_eq!(frames[0].to_poll(), p);
     }
 
     #[test]
@@ -421,27 +397,6 @@ mod tests {
         }
         buf.extend_from_slice(b"\n\n");
         assert_eq!(read_capture(buf.as_slice()).unwrap().1.len(), 1);
-    }
-
-    #[test]
-    fn an_unknown_protocol_in_a_frame_is_reported_not_guessed() {
-        let frame = CaptureFrame {
-            elapsed_ms: 0,
-            deltas: vec![DeltaRecord {
-                tgid: 1,
-                start_time_ns: 0,
-                cgroup_id: 0,
-                dest: "1.2.3.4".parse().unwrap(),
-                dport: 0,
-                proto: "sctp".into(),
-                bytes: 1,
-                packets: 1,
-            }],
-            processes: vec![],
-            stats: StatsRecord::default(),
-        };
-        let err = frame.to_poll().unwrap_err().to_string();
-        assert!(err.contains("sctp"), "{err}");
     }
 
     #[test]

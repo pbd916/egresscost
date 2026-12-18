@@ -2,16 +2,15 @@
 
 use std::net::IpAddr;
 
-use egresscost_abi::{ProcKey, Proto};
+use egresscost_abi::ProcKey;
 
-/// Identity of a flow as userspace sees it.
+/// Identity of a flow as userspace sees it. No port and no protocol: neither
+/// changes the price of a byte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FlowId {
     pub proc: ProcKey,
     pub cgroup_id: u64,
     pub dest: IpAddr,
-    pub dport: u16,
-    pub proto: Proto,
 }
 
 /// Bytes observed for one flow since the previous poll.
@@ -53,5 +52,4 @@ pub struct KernelStats {
     pub unattributed_packets: u64,
     pub unattributed_bytes: u64,
     pub flow_map_full: u64,
-    pub unsupported_proto: u64,
 }

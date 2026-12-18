@@ -13,7 +13,7 @@ use std::hint::black_box;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-use egresscost_abi::{ProcKey, Proto};
+use egresscost_abi::ProcKey;
 use egresscost_core::{
     Aggregator, Dimension, FlowDelta, FlowId, Pivot, ProcessMeta, SnapshotContext,
 };
@@ -96,8 +96,6 @@ fn populated(flows: usize, processes: usize) -> Aggregator {
                 },
                 cgroup_id: 0,
                 dest: IpAddr::from([a, b, c, 7]),
-                dport: 443,
-                proto: Proto::Tcp,
             },
             bytes: (i as u64 + 1) * 4_096,
             packets: 3,
@@ -185,8 +183,6 @@ fn bench_ingest() {
             },
             cgroup_id: 0,
             dest: "203.0.113.9".parse().expect("valid address"),
-            dport: 443,
-            proto: Proto::Tcp,
         },
         bytes: 4_096,
         packets: 3,

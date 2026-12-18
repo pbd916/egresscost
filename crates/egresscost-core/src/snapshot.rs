@@ -15,7 +15,6 @@ pub enum Dimension {
     Region,
     Service,
     Destination,
-    Port,
 }
 
 /// The order of levels in the tree, outermost first.
@@ -137,7 +136,6 @@ impl Dimension {
             Self::Region => "region",
             Self::Service => "service",
             Self::Destination => "destination",
-            Self::Port => "port",
         }
     }
 }

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use aya::maps::{MapData, PerCpuArray, PerCpuHashMap};
 use aya::programs::{CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, FEntry};
 use aya::{Btf, Ebpf, EbpfLoader};
-use egresscost_abi::{stat, FlowKey, FlowStat, ProcInfo, ProcKey, Proto};
+use egresscost_abi::{stat, FlowKey, FlowStat, ProcInfo, ProcKey};
 use egresscost_core::{FlowDelta, FlowId, KernelStats, ProcessMeta};
 use tracing::debug;
 
@@ -212,7 +212,6 @@ impl EbpfCollector {
     /// with the start time read from `/proc`.
     fn flow_id(&mut self, key: &FlowKey) -> Option<FlowId> {
         let dest = key.dest_ip()?;
-        let proto = Proto::from_u8(key.proto)?;
         let proc = if key.tgid == 0 {
             // Unattributed. Kept, because the totals must stay right.
             ProcKey::default()
@@ -223,8 +222,6 @@ impl EbpfCollector {
             proc,
             cgroup_id: key.cgroup_id,
             dest,
-            dport: key.dport,
-            proto,
         })
     }
 
@@ -305,7 +302,6 @@ impl EbpfCollector {
             unattributed_packets: read(stat::UNATTRIBUTED_PACKETS),
             unattributed_bytes: read(stat::UNATTRIBUTED_BYTES),
             flow_map_full: read(stat::FLOW_MAP_FULL),
-            unsupported_proto: read(stat::UNSUPPORTED_PROTO),
         }
     }
 

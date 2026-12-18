@@ -322,7 +322,7 @@ mod tests {
     use std::net::IpAddr;
     use std::time::Duration;
 
-    use egresscost_abi::{ProcKey, Proto};
+    use egresscost_abi::ProcKey;
     use egresscost_core::{
         Aggregator, Dimension, FlowDelta, FlowId, KernelStats, Pivot, ProcessMeta, SnapshotContext,
     };
@@ -398,8 +398,6 @@ nat_processing = "0.045"
             },
             cgroup_id: 0,
             dest: ip(dest),
-            dport: 443,
-            proto: Proto::Tcp,
         }
     }
 

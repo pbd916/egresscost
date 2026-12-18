@@ -82,10 +82,6 @@ impl Aggregator {
                 .stats
                 .flow_map_full
                 .saturating_sub(self.stats_baseline.flow_map_full),
-            unsupported_proto: self
-                .stats
-                .unsupported_proto
-                .saturating_sub(self.stats_baseline.unsupported_proto),
         }
     }
 
@@ -362,7 +358,6 @@ impl Aggregator {
                 Some(d) => d.service.unwrap_or("(untagged)").to_owned(),
             }),
             Dimension::Destination => plain(item.id.dest.to_string()),
-            Dimension::Port => plain(format!("{}/{}", item.id.proto.as_str(), item.id.dport)),
         }
     }
 
@@ -425,7 +420,6 @@ mod tests {
     use std::net::IpAddr;
     use std::time::Duration;
 
-    use egresscost_abi::Proto;
     use egresscost_netmap::{NetMap, NetMapBuilder, Prefix, Provider};
     use egresscost_pricing::{
         AzMap, Classifier, Confidence, CostModel, HostIdentity, Money, PathClass, PriceTable,
@@ -507,8 +501,6 @@ nat_processing = "0.045"
             proc: proc(tgid),
             cgroup_id: 0,
             dest: ip(dest),
-            dport: 443,
-            proto: Proto::Tcp,
         }
     }
 

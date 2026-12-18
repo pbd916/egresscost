@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn recording_stops_when_asked_and_leaves_a_readable_capture() {
-        use egresscost_abi::{ProcKey, Proto};
+        use egresscost_abi::ProcKey;
         use egresscost_collect::collector::Poll;
         use egresscost_collect::MockCollector;
         use egresscost_core::{FlowDelta, FlowId};
@@ -310,8 +310,6 @@ mod tests {
                     },
                     cgroup_id: 0,
                     dest: "203.0.113.9".parse().unwrap(),
-                    dport: 443,
-                    proto: Proto::Tcp,
                 },
                 bytes: 1_000,
                 packets: 1,
