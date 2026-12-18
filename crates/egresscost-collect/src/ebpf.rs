@@ -236,9 +236,14 @@ impl EbpfCollector {
         deltas
     }
 
-    /// Reads names for processes we have not described yet.
-    fn collect_processes(&mut self, deltas: &[FlowDelta]) -> Vec<(ProcKey, ProcessMeta)> {
-        let kernel_names = self.kernel_process_names();
+    /// Describes each process this poll's flows belong to.
+    fn collect_processes(&self, deltas: &[FlowDelta]) -> Vec<(ProcKey, ProcessMeta)> {
+        // Asked one tgid at a time, and only for a process `/proc` no longer
+        // shows: reading the whole map costs two syscalls per entry.
+        let kernel_names: Option<aya::maps::HashMap<_, u32, ProcInfo>> = self
+            .bpf
+            .map("PROC_INFO")
+            .and_then(|map| map.try_into().ok());
         let mut out = Vec::new();
         let mut seen = std::collections::HashSet::new();
 
@@ -254,24 +259,14 @@ impl EbpfCollector {
             // The kernel captured the name while the process was alive, so it
             // survives a process that exited before this poll.
             if meta.comm.is_none() {
-                meta.comm = kernel_names.get(&key.tgid).cloned();
+                meta.comm = kernel_names
+                    .as_ref()
+                    .and_then(|names| names.get(&key.tgid, 0).ok())
+                    .and_then(|info| info.comm_str().map(str::to_owned));
             }
             out.push((key, meta));
         }
         out
-    }
-
-    fn kernel_process_names(&self) -> HashMap<u32, String> {
-        let Some(map) = self.bpf.map("PROC_INFO") else {
-            return HashMap::new();
-        };
-        let Ok(info): Result<aya::maps::HashMap<_, u32, ProcInfo>, _> = map.try_into() else {
-            return HashMap::new();
-        };
-        info.iter()
-            .filter_map(Result::ok)
-            .filter_map(|(tgid, i)| i.comm_str().map(|c| (tgid, c.to_owned())))
-            .collect()
     }
 
     fn read_stats(&self) -> KernelStats {
