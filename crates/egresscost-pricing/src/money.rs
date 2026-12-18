@@ -157,7 +157,7 @@ impl Sum for Money {
 
 impl fmt::Display for Money {
     /// Cent precision for amounts a human reads as money, full precision below
-    /// a cent -- an egress rate of a few hundred nano-USD per second is a real
+    /// a cent: an egress rate of a few hundred nano-USD per second is a real
     /// and useful number, and rounding it to `$0.00` would hide it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         const NANO_PER_CENT: u128 = 10_000_000;

@@ -392,9 +392,9 @@ pub enum LoadError {
 /// self-contained. Development builds leave it off, which keeps `cargo check`
 /// free of a `bpf-linker` dependency, and the object is loaded from disk.
 ///
-/// The build script always writes something at the include site -- the real
-/// object, or nothing at all -- so this compiles either way and reports an
-/// empty placeholder as "not embedded" rather than as a zero-length program.
+/// The build script always writes something at the include site, the real
+/// object or an empty file, so this compiles either way and reports an empty
+/// placeholder as "not embedded" rather than as a zero-length program.
 #[must_use]
 pub fn embedded_object() -> Option<&'static [u8]> {
     static OBJECT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/egresscost.bpf.o"));

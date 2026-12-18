@@ -66,7 +66,7 @@ impl Identities {
 ///
 /// The trap: field two is the executable name in parentheses, and it may
 /// contain both spaces and closing parentheses. Splitting on whitespace, or on
-/// the first `)`, misreads any process whose name contains either -- and a
+/// the first `)`, misreads any process whose name contains either, and a
 /// misread start time silently breaks the identity that keeps a recycled PID
 /// from inheriting a dead process's cost.
 #[must_use]

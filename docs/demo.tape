@@ -5,7 +5,7 @@
 #   vhs docs/demo.tape
 #
 # It drives the replay path against the capture committed next to it, so the
-# recording is reproducible on any machine -- no Linux, no privileges, no cloud
+# recording is reproducible on any machine: no Linux, no privileges, no cloud
 # account, and the same numbers every time.
 
 Output docs/assets/demo.gif

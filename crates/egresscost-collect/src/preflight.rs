@@ -1,8 +1,8 @@
 //! Startup checks.
 //!
 //! Every check that fails produces a sentence saying what is wrong and what to
-//! do about it. The alternative -- a verifier error, or a permission denied
-//! from deep inside a library -- makes a first run into an investigation.
+//! do about it. Otherwise a verifier error, or a permission denied from deep
+//! inside a library, makes a first run into an investigation.
 
 use std::fmt;
 use std::path::Path;

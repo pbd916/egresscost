@@ -51,7 +51,7 @@ pub fn open_live(common: &Common) -> Result<Box<dyn Collector>> {
 /// On anything other than Linux there is nothing to collect from.
 ///
 /// The tool still builds and runs here so a capture recorded on a Linux host
-/// can be replayed, priced and inspected anywhere -- which is how the interface
+/// can be replayed, priced and inspected anywhere. That is how the interface
 /// and the cost model are developed.
 #[cfg(not(target_os = "linux"))]
 pub fn open_live(_common: &Common) -> Result<Box<dyn Collector>> {

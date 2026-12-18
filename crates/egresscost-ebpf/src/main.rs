@@ -3,16 +3,16 @@
 //! # Why two kinds of program
 //!
 //! Counting egress accurately and attributing it to a process pull in opposite
-//! directions. The place where the byte count is exact -- the packet on its way
-//! out -- runs partly in softirq, where there is no meaningful current process.
-//! The place where the process is known -- a `sendmsg` call -- sees only the
-//! payload handed to the socket, missing headers, retransmits and `sendfile`.
+//! directions. The byte count is exact on the packet on its way out, which
+//! runs partly in softirq, where there is no meaningful current process. The
+//! process is known at a `sendmsg` call, which sees only the payload handed to
+//! the socket, missing headers, retransmits and `sendfile`.
 //!
 //! So both run, and they are joined by socket cookie:
 //!
 //! * `cgroup_skb/egress` counts real wire bytes and looks the owner up.
-//! * The `fentry`/`fexit` probes run in process context and record who owns a
-//!   socket cookie.
+//! * The `fentry` probes run in process context and record who owns a socket
+//!   cookie.
 //!
 //! The join happens **here, in the kernel**, so the byte counter is keyed by
 //! process and destination rather than by socket. Ten thousand sockets to one
@@ -289,11 +289,10 @@ fn claim(sk: *const core::ffi::c_void) {
     remember_name(tgid);
 }
 
-/// Records a process name once. Written with `BPF_NOEXIST` so the common case
-/// -- a socket that already has a name recorded -- costs a failed insert rather
-/// than a `bpf_get_current_comm` on every single send.
+/// Records a process name once. A process that already has one costs a
+/// lookup per send, not a `bpf_get_current_comm`.
 fn remember_name(tgid: u32) {
-    // SAFETY: as in `lookup_owner` -- a reference into map memory, valid for
+    // SAFETY: as in `lookup_owner`: a reference into map memory, valid for
     // this program run and not held beyond the test below.
     if unsafe { PROC_INFO.get(&tgid) }.is_some() {
         return;
