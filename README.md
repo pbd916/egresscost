@@ -4,21 +4,21 @@
 processes, in real time, on Linux, using eBPF.
 
 ```text
-egresscost  aws us-east-1 (us-east-1a)
+egresscost  aws eu-west-3 (eu-west-3a)
   ebpf (kernel 6.8.0, programs: egress, tcp_sendmsg, udp_sendmsg) for 4m12s
-  1.31 TiB at 1.28 GiB/s
-  $118.42 egress + $59.21 NAT = $177.63   projected $1830.44/month
-  rates 2026-08-27 - first tier  |  71482 prefixes  |  NAT on
+  62.2 GiB at 253 MiB/s
+  $1.91 egress + $3.11 NAT = $5.02   projected $51613.71/month
+  rates 2026-12-18 - first tier  |  71482 prefixes  |  NAT on
 
 WHAT                                    BYTES     SHARE     COST
-- backup-agent                       892 GiB     66.5%   $118.68
-  - internet                         892 GiB     66.5%   $118.68
-      52.94.12.7                     892 GiB     66.5%   $118.68   aws us-east-1 S3
-+ nginx                              310 GiB     23.1%    $41.27
-+ prometheus                          98 GiB      7.3%    $13.04
-+ (unattributed)                      41 GiB      3.1%     $5.46
+- backup-agent                       41.0 GiB     65.9%     $2.05
+  - intra-region                     41.0 GiB     65.9%     $2.05
+      52.95.154.12                   41.0 GiB     65.9%     $2.05   aws eu-west-3 S3
++ nginx                              14.6 GiB     23.5%     $2.04
++ prometheus                         4.70 GiB      7.6%     $0.66
++ (unattributed)                     1.90 GiB      3.1%     $0.27
 
-! 41.0 GiB (3%) could not be attached to a process; the totals include them
+! 1.90 GiB (3%) could not be attached to a process; the totals include them
 ```
 
 ## Why this exists
@@ -171,10 +171,10 @@ container, by Kubernetes pod. The tree re-pivots without re-reading the kernel.
 Write a zone map:
 
 ```text
-# vpc-0abc, us-east-1
-10.0.1.0/24 = us-east-1a
-10.0.2.0/24 = us-east-1b
-10.0.3.0/24 = us-east-1c
+# vpc-0abc, eu-west-3
+10.0.1.0/24 = eu-west-3a
+10.0.2.0/24 = eu-west-3b
+10.0.3.0/24 = eu-west-3c
 ```
 
 ```sh
