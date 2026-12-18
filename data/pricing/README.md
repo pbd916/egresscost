@@ -18,7 +18,7 @@ refresh is a reviewed pull request.
 
 List prices are almost never what a company with any volume pays. Copy this
 file, edit the numbers, and pass `--prices /path/to/yours`. The `source` field
-is free text — point it at your own agreement so a figure on screen stays
+is free text: point it at your own agreement so a figure on screen stays
 traceable.
 
 ## Volume tiering

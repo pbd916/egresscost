@@ -38,8 +38,8 @@ either.
 every process on the host. That is the only place the byte count is exact.
 
 It is *not* taken from what a process handed to a socket. A `sendmsg`-based
-count misses headers, misses retransmissions, and misses `sendfile()` entirely
-— and `sendfile()` is what a file-serving workload, the egress-heavy case, uses.
+count misses headers, retransmissions and `sendfile()`, and `sendfile()` is
+what a file server, the egress-heavy case, uses.
 
 ## Where the attribution comes from
 
@@ -50,8 +50,8 @@ looks the owner up and keys the byte counter by process.
 
 **A lookup miss still counts the packet**, into a `tgid == 0` bucket that
 appears as an explicit `(unattributed)` row. Totals stay correct even when
-attribution does not. Two independent sources report that gap — the tgid-0 rows
-themselves, and a kernel counter — and the larger wins, because an LRU eviction
+attribution does not. Two independent sources report that gap, the tgid-0 rows
+and a kernel counter, and the larger wins, because an LRU eviction
 of those rows is exactly the case where they disagree.
 
 ## The error bars, stated
@@ -83,9 +83,9 @@ that is the property worth protecting.
 
 Every figure carries one of three states, and they never render alike:
 
-- **priced** — a rate was found, or the path is free by construction
-- **no rate** — the path is billable but the table has no rate for it
-- **not priceable** — we lack the evidence to attach a price
+- **priced:** a rate was found, or the path is free by construction
+- **no rate:** the path is billable but the table has no rate for it
+- **not priceable:** the evidence to attach a price is missing
 
 Confidence propagates up the tree as a **floor**, not an average: one
 unpriceable flow makes its whole branch unpriceable. A total that reads as exact
