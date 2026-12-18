@@ -174,6 +174,7 @@ inter_cloud = "0.09"
 cross_region = "0.02"
 cross_az = "0.01"
 intra_region = "0.00"
+public_ip = "0.01"
 nat_processing = "0.045"
 "#;
 
@@ -250,6 +251,23 @@ nat_processing = "0.045"
         assert_eq!(c.egress, Money::ZERO);
         assert_eq!(c.nat, usd("0.045"));
         assert_eq!(c.confidence, Confidence::Priced);
+    }
+
+    #[test]
+    fn a_public_ip_in_our_region_is_charged_and_goes_through_nat() {
+        let mut b = NetMapBuilder::new();
+        b.insert(
+            "3.80.0.0/12".parse::<Prefix>().unwrap(),
+            Provider::Aws,
+            "us-east-1",
+            Some("EC2"),
+        );
+        let map = b.build();
+        let addr = ip("3.80.0.1");
+        let c = model(true).cost(addr, map.lookup(addr), GIB);
+        assert_eq!(c.class, PathClass::PublicIp);
+        assert_eq!(c.egress, usd("0.01"));
+        assert_eq!(c.nat, usd("0.045"));
     }
 
     #[test]

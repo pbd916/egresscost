@@ -295,6 +295,54 @@ mod tests {
     }
 
     #[test]
+    fn an_instance_in_our_region_is_reached_through_a_public_ip() {
+        let (addr, map) = resolved(
+            "3.80.0.1",
+            "3.80.0.0/12",
+            Provider::Aws,
+            "us-east-1",
+            Some("EC2"),
+        );
+        assert_eq!(
+            classifier().classify(addr, map.lookup(addr)),
+            PathClass::PublicIp
+        );
+    }
+
+    #[test]
+    fn an_instance_in_another_region_is_cross_region() {
+        let (addr, map) = resolved(
+            "3.80.0.1",
+            "3.80.0.0/12",
+            Provider::Aws,
+            "eu-west-1",
+            Some("EC2"),
+        );
+        assert_eq!(
+            classifier().classify(addr, map.lookup(addr)),
+            PathClass::CrossRegion
+        );
+    }
+
+    #[test]
+    fn cloudfront_is_priced_as_intra_region_though_it_has_no_region() {
+        for service in ["CLOUDFRONT", "CLOUDFRONT_ORIGIN_FACING"] {
+            let (addr, map) = resolved(
+                "13.32.0.1",
+                "13.32.0.0/15",
+                Provider::Aws,
+                "global",
+                Some(service),
+            );
+            assert_eq!(
+                classifier().classify(addr, map.lookup(addr)),
+                PathClass::IntraRegion,
+                "{service}"
+            );
+        }
+    }
+
+    #[test]
     fn another_cloud_is_inter_cloud() {
         let (addr, map) = resolved("34.1.1.1", "34.0.0.0/8", Provider::Gcp, "us-central1", None);
         assert_eq!(
