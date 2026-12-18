@@ -15,8 +15,8 @@
 //!   socket cookie.
 //!
 //! The join happens **here, in the kernel**, so the byte counter is keyed by
-//! process rather than by socket. Ten thousand sockets to one destination
-//! collapse into one map entry instead of ten thousand.
+//! process and destination rather than by socket. Ten thousand sockets to one
+//! destination collapse into one map entry instead of ten thousand.
 //!
 //! # No struct field reads
 //!
@@ -90,8 +90,8 @@ fn try_egress(ctx: &SkBuffContext) -> Result<(), ()> {
     // first byte says the same thing without depending on the byte order the
     // context rewrite happens to leave that field in.
     let first: u8 = ctx.load(0).map_err(|_| ())?;
-    let proto = match first >> 4 {
-        4 => read_ipv4(ctx, first),
+    let peer = match first >> 4 {
+        4 => read_ipv4(ctx),
         6 => read_ipv6(ctx),
         _ => return Ok(()),
     }?;
@@ -101,86 +101,49 @@ fn try_egress(ctx: &SkBuffContext) -> Result<(), ()> {
         // when attribution does not, and userspace shows the gap.
         bump(stat::UNATTRIBUTED_PACKETS, 1);
         bump(stat::UNATTRIBUTED_BYTES, u64::from(ctx.len()));
-        return count(ctx, &proto, SockOwner::default());
+        return count(ctx, &peer, SockOwner::default());
     };
 
-    count(ctx, &proto, owner)
+    count(ctx, &peer, owner)
 }
 
-/// What we need off the packet, read from the packet rather than from any
-/// kernel struct.
+/// Where the packet goes, read from the packet rather than from any kernel
+/// struct. Every IP protocol counts: ICMP, ESP or GRE bytes are billed like
+/// TCP ones.
 struct Peer {
     daddr: [u8; 16],
-    dport: u16,
-    proto: u8,
     family: u8,
 }
 
 const IPV4_DADDR_OFFSET: usize = 16;
-const IPV4_PROTO_OFFSET: usize = 9;
 const IPV6_DADDR_OFFSET: usize = 24;
-const IPV6_NEXTHDR_OFFSET: usize = 6;
 
-fn read_ipv4(ctx: &SkBuffContext, first_byte: u8) -> Result<Peer, ()> {
+fn read_ipv4(ctx: &SkBuffContext) -> Result<Peer, ()> {
     let mut daddr = [0u8; 16];
     let raw: [u8; 4] = ctx.load(IPV4_DADDR_OFFSET).map_err(|_| ())?;
     daddr[..4].copy_from_slice(&raw);
-
-    let proto: u8 = ctx.load(IPV4_PROTO_OFFSET).map_err(|_| ())?;
-    // Low nibble of the first byte is the header length in 32-bit words, so
-    // options shift the transport header and must be accounted for.
-    let header_len = usize::from(first_byte & 0x0f) * 4;
-
     Ok(Peer {
         daddr,
-        dport: read_dport(ctx, proto, header_len)?,
-        proto,
         family: AF_INET,
     })
 }
 
 fn read_ipv6(ctx: &SkBuffContext) -> Result<Peer, ()> {
     let daddr: [u8; 16] = ctx.load(IPV6_DADDR_OFFSET).map_err(|_| ())?;
-    let proto: u8 = ctx.load(IPV6_NEXTHDR_OFFSET).map_err(|_| ())?;
-
-    // Extension headers are not walked. The destination address, which is what
-    // pricing needs, is already in hand; only the port would be wrong, and a
-    // packet carrying extension headers reports port 0 rather than a guess.
     Ok(Peer {
         daddr,
-        dport: read_dport(ctx, proto, 40).unwrap_or(0),
-        proto,
         family: AF_INET6,
     })
 }
 
-/// Destination port sits at the same offset for TCP and UDP.
-fn read_dport(ctx: &SkBuffContext, proto: u8, header_len: usize) -> Result<u16, ()> {
-    if proto != IPPROTO_TCP && proto != IPPROTO_UDP {
-        return Ok(0);
-    }
-    let raw: [u8; 2] = ctx.load(header_len + 2).map_err(|_| ())?;
-    Ok(u16::from_be_bytes(raw))
-}
-
-const IPPROTO_TCP: u8 = 6;
-const IPPROTO_UDP: u8 = 17;
-
 fn count(ctx: &SkBuffContext, peer: &Peer, owner: SockOwner) -> Result<(), ()> {
-    if peer.proto != IPPROTO_TCP && peer.proto != IPPROTO_UDP {
-        bump(stat::UNSUPPORTED_PROTO, 1);
-        return Ok(());
-    }
-
     let key = FlowKey {
         tgid: owner.tgid,
         pad: 0,
         cgroup_id: owner.cgroup_id,
         daddr: peer.daddr,
-        dport: peer.dport,
-        proto: peer.proto,
         family: peer.family,
-        pad2: 0,
+        pad2: [0; 7],
     };
 
     let bytes = u64::from(ctx.len());

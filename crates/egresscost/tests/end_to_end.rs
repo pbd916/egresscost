@@ -11,9 +11,9 @@ use std::process::Command;
 ///
 /// Written literally rather than by calling the library, so a change to the
 /// format that breaks other people's recordings fails here.
-const CAPTURE: &str = r#"{"version":1,"tool_version":"0.1.0","collector":"ebpf","provider":"aws","region":"us-east-1","availability_zone":"us-east-1a","egress_via_nat":true}
-{"elapsed_ms":500,"deltas":[{"tgid":100,"start_time_ns":1,"cgroup_id":0,"dest":"203.0.113.9","dport":443,"proto":"tcp","bytes":5368709120,"packets":3600},{"tgid":200,"start_time_ns":2,"cgroup_id":0,"dest":"10.0.9.9","dport":5432,"proto":"tcp","bytes":1073741824,"packets":700}],"processes":[{"tgid":100,"start_time_ns":1,"comm":"nginx","cmdline":"nginx: worker process"},{"tgid":200,"start_time_ns":2,"comm":"pgbouncer"}],"stats":{"unattributed_bytes":0,"unattributed_packets":0,"flow_map_full":0,"unsupported_proto":0}}
-{"elapsed_ms":1000,"deltas":[{"tgid":100,"start_time_ns":1,"dest":"203.0.113.9","dport":443,"proto":"tcp","bytes":5368709120,"packets":3600}],"processes":[],"stats":{"unattributed_bytes":1048576,"unattributed_packets":700,"flow_map_full":0,"unsupported_proto":0}}
+const CAPTURE: &str = r#"{"version":2,"tool_version":"0.1.0","collector":"ebpf","provider":"aws","region":"us-east-1","availability_zone":"us-east-1a","egress_via_nat":true}
+{"elapsed_ms":500,"deltas":[{"tgid":100,"start_time_ns":1,"cgroup_id":0,"dest":"203.0.113.9","bytes":5368709120,"packets":3600},{"tgid":200,"start_time_ns":2,"cgroup_id":0,"dest":"10.0.9.9","bytes":1073741824,"packets":700}],"processes":[{"tgid":100,"start_time_ns":1,"comm":"nginx","cmdline":"nginx: worker process"},{"tgid":200,"start_time_ns":2,"comm":"pgbouncer"}],"stats":{"unattributed_bytes":0,"unattributed_packets":0,"flow_map_full":0}}
+{"elapsed_ms":1000,"deltas":[{"tgid":100,"start_time_ns":1,"dest":"203.0.113.9","bytes":5368709120,"packets":3600}],"processes":[],"stats":{"unattributed_bytes":1048576,"unattributed_packets":700,"flow_map_full":0}}
 "#;
 
 fn binary() -> std::path::PathBuf {

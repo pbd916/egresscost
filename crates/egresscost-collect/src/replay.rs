@@ -66,7 +66,7 @@ impl Collector for ReplayCollector {
             return Ok(Poll::default());
         };
         self.last_elapsed = Duration::from_millis(frame.elapsed_ms);
-        frame.to_poll()
+        Ok(frame.to_poll())
     }
 
     fn info(&self) -> CollectorInfo {
@@ -87,7 +87,7 @@ impl Collector for ReplayCollector {
 
 #[cfg(test)]
 mod tests {
-    use egresscost_abi::{ProcKey, Proto};
+    use egresscost_abi::ProcKey;
     use egresscost_core::{FlowDelta, FlowId};
 
     use super::*;
@@ -115,8 +115,6 @@ mod tests {
                         },
                         cgroup_id: 0,
                         dest: "203.0.113.9".parse().unwrap(),
-                        dport: 443,
-                        proto: Proto::Tcp,
                     },
                     bytes: 1_000,
                     packets: 1,

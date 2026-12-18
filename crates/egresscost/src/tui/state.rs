@@ -314,7 +314,7 @@ mod tests {
     use std::net::IpAddr;
     use std::time::Duration;
 
-    use egresscost_abi::{ProcKey, Proto};
+    use egresscost_abi::ProcKey;
     use egresscost_core::{Aggregator, FlowDelta, FlowId, ProcessMeta, SnapshotContext};
     use egresscost_netmap::{NetMap, NetMapBuilder, Prefix, Provider};
     use egresscost_pricing::{AzMap, Classifier, CostModel, HostIdentity, PriceTable};
@@ -398,8 +398,6 @@ nat_processing = "0.045"
                     },
                     cgroup_id: 0,
                     dest,
-                    dport: 443,
-                    proto: Proto::Tcp,
                 },
                 bytes,
                 packets: 1,

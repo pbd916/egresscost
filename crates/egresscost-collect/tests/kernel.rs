@@ -40,7 +40,7 @@ fn collector() -> EbpfCollector {
 }
 
 /// Sends `PAYLOAD` bytes over loopback and returns when the peer has read them.
-fn generate_traffic() -> u16 {
+fn generate_traffic() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().unwrap().port();
 
@@ -69,7 +69,6 @@ fn generate_traffic() -> u16 {
     drop(stream);
 
     assert_eq!(reader.join().expect("reader thread"), PAYLOAD);
-    port
 }
 
 /// Polls until the predicate is satisfied or the deadline passes.
@@ -117,7 +116,7 @@ fn egress_bytes_are_counted_and_attributed_to_this_process() {
 
     // Drain anything counted before the test started.
     let _ = collector.poll().expect("initial drain");
-    let port = generate_traffic();
+    generate_traffic();
 
     let deltas = poll_until(&mut collector, Duration::from_secs(10), |seen| {
         seen.iter()
@@ -150,10 +149,11 @@ fn egress_bytes_are_counted_and_attributed_to_this_process() {
         "counted {counted} bytes for a {payload} byte payload: far more than header overhead"
     );
 
+    let loopback = std::net::IpAddr::from(std::net::Ipv4Addr::LOCALHOST);
     assert!(
-        mine.iter().any(|d| d.id.dport == port),
-        "the destination port should be read off the packet; saw {:?}",
-        mine.iter().map(|d| d.id.dport).collect::<Vec<_>>()
+        mine.iter().any(|d| d.id.dest == loopback),
+        "the destination should be read off the packet; saw {:?}",
+        mine.iter().map(|d| d.id.dest).collect::<Vec<_>>()
     );
 }
 

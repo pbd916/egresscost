@@ -17,33 +17,6 @@ pub const AF_INET6: u8 = 10;
 /// Length of `task_struct.comm`, fixed by the kernel.
 pub const COMM_LEN: usize = 16;
 
-/// IP protocol numbers we count.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(u8)]
-pub enum Proto {
-    Tcp = 6,
-    Udp = 17,
-}
-
-impl Proto {
-    #[must_use]
-    pub const fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            6 => Some(Self::Tcp),
-            17 => Some(Self::Udp),
-            _ => None,
-        }
-    }
-
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Tcp => "tcp",
-            Self::Udp => "udp",
-        }
-    }
-}
-
 /// Identifies a process across PID reuse. **Userspace only.**
 ///
 /// A PID alone is not an identity: the kernel recycles them, and a long-running
@@ -67,8 +40,9 @@ pub struct ProcKey {
 /// Key of the in-kernel byte counter.
 ///
 /// The join to a process happens in the kernel, so this is keyed by process and
-/// destination rather than by socket. Ten thousand sockets to the same bucket
-/// collapse into one entry instead of ten thousand.
+/// destination rather than by socket. Ten thousand sockets to one destination
+/// collapse into one entry instead of ten thousand. Port and protocol are left
+/// out: neither changes the price, and both would multiply the entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(C)]
 pub struct FlowKey {
@@ -80,11 +54,9 @@ pub struct FlowKey {
     pub cgroup_id: u64,
     /// Destination address. IPv4 occupies the first four bytes.
     pub daddr: [u8; 16],
-    pub dport: u16,
-    pub proto: u8,
     pub family: u8,
     /// Trailing padding, as above.
-    pub pad2: u32,
+    pub pad2: [u8; 7],
 }
 
 /// Value of the in-kernel byte counter.
@@ -125,10 +97,8 @@ pub mod stat {
     pub const UNATTRIBUTED_BYTES: u32 = 1;
     /// Flow-map insertions that failed because the map was full.
     pub const FLOW_MAP_FULL: u32 = 2;
-    /// Packets seen with a protocol we do not count.
-    pub const UNSUPPORTED_PROTO: u32 = 3;
     /// Number of counters.
-    pub const COUNT: u32 = 4;
+    pub const COUNT: u32 = 3;
 }
 
 impl FlowKey {
@@ -276,13 +246,6 @@ mod tests {
     }
 
     #[test]
-    fn protocol_numbers_match_the_ip_registry() {
-        assert_eq!(Proto::from_u8(6), Some(Proto::Tcp));
-        assert_eq!(Proto::from_u8(17), Some(Proto::Udp));
-        assert_eq!(Proto::from_u8(1), None, "icmp is not counted");
-    }
-
-    #[test]
     fn abi_structs_have_no_padding_holes() {
         // aya::Pod reads these as raw bytes. An implicit padding hole would be
         // uninitialised memory in a hash key, making equal keys compare
@@ -290,11 +253,8 @@ mod tests {
         assert_eq!(core::mem::size_of::<FlowStat>(), 16);
         assert_eq!(core::mem::size_of::<SockOwner>(), 16);
         assert_eq!(core::mem::size_of::<ProcInfo>(), 24);
-        // tgid + pad + cgroup_id + daddr + dport + proto + family + pad
-        assert_eq!(
-            core::mem::size_of::<FlowKey>(),
-            4 + 4 + 8 + 16 + 2 + 1 + 1 + 4
-        );
+        // tgid + pad + cgroup_id + daddr + family + pad2
+        assert_eq!(core::mem::size_of::<FlowKey>(), 4 + 4 + 8 + 16 + 1 + 7);
         // Every kernel-side type must be a whole number of its own alignment,
         // or the kernel and userspace disagree about the key length.
         assert_eq!(

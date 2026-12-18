@@ -327,7 +327,7 @@ fn centred(area: Rect, width: u16, height: u16) -> Rect {
 mod tests {
     use std::time::Duration;
 
-    use egresscost_abi::{ProcKey, Proto};
+    use egresscost_abi::ProcKey;
     use egresscost_core::{
         Aggregator, FlowDelta, FlowId, KernelStats, ProcessMeta, SnapshotContext,
     };
@@ -419,8 +419,6 @@ nat_processing = "0.045"
                     proc,
                     cgroup_id: 0,
                     dest: dest.parse().unwrap(),
-                    dport: 443,
-                    proto: Proto::Tcp,
                 },
                 bytes,
                 packets: 1,
@@ -762,8 +760,6 @@ nat_processing = "0.045"
                     proc,
                     cgroup_id: 0,
                     dest: std::net::IpAddr::from([203, 0, 113, (i % 250) as u8 + 1]),
-                    dport: 443,
-                    proto: Proto::Tcp,
                 },
                 bytes: u64::from(i) * 1024,
                 packets: 1,
@@ -801,8 +797,6 @@ nat_processing = "0.045"
                     cgroup_id: 0,
                     dest: "203.0.113.9".parse().unwrap(),
                     // Later processes send less, so proc000 sorts first.
-                    dport: 443,
-                    proto: Proto::Tcp,
                 },
                 bytes: u64::from(100 - i) * GIB,
                 packets: 1,
