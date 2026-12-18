@@ -268,10 +268,11 @@ by pressing keys and asserting on state. Put behaviour in `state.rs`, drawing in
 
 ## Conventions
 
-- MSRV is **1.88**, declared in the workspace `Cargo.toml` and read from there by
-  CI. It is driven by dependencies (`clap_builder` needs edition 2024, ratatui's
-  `instability` needs 1.88), not by anything in this code. Verify a change with
-  `cargo +1.88 check --workspace --all-targets` before raising it.
+- MSRV is **1.98**, declared in the workspace `Cargo.toml` and read from there by
+  CI. It is driven by dependencies (`aya` 0.16 needs 1.98), not by anything in
+  this code. Verify a change with `cargo +1.98 check --workspace --all-targets`
+  before raising it. The toolchain that builds and lints is pinned apart, in
+  `rust-toolchain.toml`.
 - Clippy runs at `pedantic` with warnings as errors. The `allow` list in
   `[workspace.lints.clippy]` is short and each entry is there because the lint
   fights readable numeric or domain code. Prefer fixing the code to extending
