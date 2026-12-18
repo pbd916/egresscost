@@ -52,13 +52,16 @@ pub struct Destination<'a> {
 /// Service tags that mean "somewhere in this cloud" rather than naming a
 /// service. Providers publish these on supernets that also appear, identically,
 /// under the specific service that owns them.
-const GENERIC_SERVICE_TAGS: &[&str] = &["AMAZON", "EC2", "CLOUD", "GLOBAL", "AzureCloud"];
+const GENERIC_SERVICE_TAGS: &[&str] = &["AMAZON", "CLOUD", "GLOBAL", "AzureCloud"];
 
 fn specificity(service: Option<&str>) -> u8 {
     match service {
         None => 0,
         Some(s) if GENERIC_SERVICE_TAGS.contains(&s) => 1,
-        Some(_) => 2,
+        // Instance addresses, which AWS bills apart from the rest of its space,
+        // and also the pool that narrower services are carved from.
+        Some("EC2") => 2,
+        Some(_) => 3,
     }
 }
 
