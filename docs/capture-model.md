@@ -9,7 +9,7 @@ For every flow, the figure is:
 
 ```
 cost = egress_rate(source_region, path_class) x bytes
-     + nat_rate(source_region) x bytes        (public destinations only)
+     + nat_rate(source_region) x bytes        (through a NAT Gateway, to public destinations)
 ```
 
 with `bytes` being **IP-layer bytes counted at the cgroup v2 egress hook**.
@@ -19,14 +19,22 @@ with `bytes` being **IP-layer bytes counted at the cgroup v2 egress hook**.
 | Included | Excluded |
 |---|---|
 | IP header | Ethernet framing |
-| TCP or UDP header | Anything the kernel drops before `ip_output` |
+| Transport header, for every IP protocol | Anything the kernel drops before `ip_output` |
 | Payload | Ingress, in either direction |
-| **Retransmissions** | Non-TCP, non-UDP protocols (counted separately as `unsupported_proto`) |
+| **Retransmissions** | |
+| The headers of every segment of a GSO packet | |
 | `sendfile()` and splice traffic | |
 
 Retransmissions are included deliberately: the provider bills for them, so a
 tool that excluded them would under-report exactly on the lossy links where the
 bill is worst.
+
+The hook sees a large TCP or UDP send before the kernel cuts it into segments
+(GSO): one packet, with one set of headers. Each segment leaves with its own,
+so the count adds them, from the segment count the kernel stores in
+`__sk_buff.gso_segs`. IP fragmentation gets no such correction: a datagram
+larger than the MTU, sent without GSO, leaves as fragments whose extra IP
+headers the count does not see.
 
 Ethernet framing is excluded because the hook sits above it. For a 1500-byte
 MTU that is 14 bytes in ~1514, about 0.9 %, and providers do not bill for it
@@ -50,22 +58,27 @@ looks the owner up and keys the byte counter by process.
 
 **A lookup miss still counts the packet**, into a `tgid == 0` bucket that
 appears as an explicit `(unattributed)` row. Totals stay correct even when
-attribution does not. Two independent sources report that gap, the tgid-0 rows
-and a kernel counter, and the larger wins, because an LRU eviction
-of those rows is exactly the case where they disagree.
+attribution does not.
+
+**The flow map evicts nothing.** It is a plain hash, not an LRU: when it is
+full, a new flow is refused, and its packets and bytes go to two kernel
+counters that surface as a warning. An LRU would drop a counted flow without a
+trace.
 
 ## The error bars, stated
 
 | Source | Direction | Size |
 |---|---|---|
 | Ethernet framing excluded | under-reports | ~0.9 % at 1500 MTU, and not billed anyway |
+| Datagrams fragmented after the hook | under-reports | one IP header per extra fragment, ~1.4 % of those bytes in IPv4 |
 | Packets before a socket's first `sendmsg` | unattributed, not lost | a handful per connection |
+| Protocols other than TCP and UDP, and UDP over IPv6 | unattributed, not lost | all of their bytes: no probe records their owner |
 | PID recycled within one poll interval | misattributed | at most one interval of that PID's bytes |
 | Volume tiering ignored | **over**-reports | first-tier rate always; your real rate is lower or equal |
-| Flow map full | under-reports | zero unless `flow_map_full` is non-zero, which raises a warning |
+| Flow map full | under-reports | stated in the warning, to the byte |
 
-Every one of these except the last is bounded and known. The last one announces
-itself.
+The `(unattributed)` row and the flow map warning show their own size on
+screen. The others are bounded as stated.
 
 ## What is deliberately not priced
 
