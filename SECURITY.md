@@ -33,4 +33,5 @@ what anyone who holds those capabilities can do anyway.
 - Dependabot every week for the crates, and every month for the actions.
 - Actions pinned to a commit SHA; tools downloaded in CI checked against their
   sha256.
-- Release binaries built by CI from their tag, each with its `.sha256`.
+- Release binaries built by CI from the commit their tag points at, each with
+  its `.sha256`.

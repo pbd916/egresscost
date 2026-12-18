@@ -91,7 +91,7 @@ results, and what is not measured yet, are in
 | `ci` | format, clippy `pedantic` as errors, tests on Linux and macOS, three Linux cross-builds, BPF type-check, MSRV, licences and advisories, coverage, docs, spelling, rate-table age |
 | `kernel` | builds the object, loads it into the runner's kernel, and checks byte counts and attribution against real traffic; on `main`, again under 5.15, 6.1, 6.6, 6.12 and 6.18 (LTS) and 7.3 (newest) |
 | `data` | weekly: fetches the IP-range files and fails if a provider changed their format; opens an issue when the rate table is over 90 days old |
-| `release` | on a `v*` tag: static musl binaries for x86-64 and aarch64, with checksums |
+| `release` | when `main` sets a version that has no tag: builds static musl binaries for x86-64 and aarch64, tags the commit and publishes them, with checksums |
 
 ## Commits and pull requests
 
@@ -104,10 +104,11 @@ results, and what is not measured yet, are in
 
 ## Releasing
 
-1. Set the version in the workspace `Cargo.toml`, move "Unreleased" in
-   `CHANGELOG.md` under it, dated, and commit.
-2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-
-The [release workflow](.github/workflows/release.yml) builds static musl
-binaries for x86-64 and aarch64, with the eBPF object and the IP ranges inside,
-each with its `.sha256`, and publishes the release.
+A release is a pull request that sets the new version in the workspace
+`Cargo.toml`, in the kernel crate's, and in both `Cargo.lock`, and moves
+"Unreleased" in `CHANGELOG.md` under `## [x.y.z] - YYYY-MM-DD`. Once it is
+merged, the [release workflow](.github/workflows/release.yml) finds a version
+with no tag. It builds static musl binaries for x86-64 and aarch64, with the eBPF
+object and the AWS and GCP ranges inside, then publishes `vx.y.z` with that
+changelog section as its notes and a `.sha256` per archive. Started by hand,
+the workflow only builds: a dry run that publishes nothing.

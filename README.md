@@ -113,18 +113,23 @@ Amazon Linux 2 (5.10) and RHEL 8 (4.18) are too old; AL2023, RHEL 9, Ubuntu
 
 ## Install
 
-No release is published yet. Pushing a `v*` tag runs the `release` workflow,
-which builds static musl binaries with the eBPF object and the IP ranges inside.
-With one:
+Each [release](https://github.com/pbd916/egresscost/releases) has static
+binaries for x86-64 and aarch64, with the eBPF programs and the cloud IP ranges
+inside:
 
 ```sh
-tar xzf egresscost-v0.1.0-x86_64-unknown-linux-musl.tar.gz
+gh release download --repo pbd916/egresscost --pattern "*$(uname -m)-unknown-linux-musl.tar.gz*"
+sha256sum -c egresscost-*.sha256
+tar xzf egresscost-*.tar.gz && cd egresscost-*/
 sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep ./egresscost
 ./egresscost preflight
 ./egresscost
 ```
 
-Building from source is in [CONTRIBUTING.md](CONTRIBUTING.md#build).
+Azure's ranges are not inside, because Microsoft moves its file every week. On
+Azure, build a table from a clone with `cargo xtask fetch-data --azure <file>`
+and pass it with `--ranges data/compiled/ranges.bin`. Building the binary
+itself is in [CONTRIBUTING.md](CONTRIBUTING.md#build).
 
 ## Usage
 
