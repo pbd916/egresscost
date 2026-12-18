@@ -1,0 +1,4 @@
+# LF everywhere, on Windows too: rustfmt and the CI runners expect it.
+* text=auto eol=lf
+*.bin binary
+*.o binary
