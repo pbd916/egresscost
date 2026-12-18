@@ -98,14 +98,6 @@ impl Aggregator {
         self.processes.len()
     }
 
-    /// Drops metadata for processes that no longer appear in any flow, so a
-    /// long capture on a busy host does not grow without bound.
-    pub fn forget_unseen_processes(&mut self) {
-        let live: std::collections::HashSet<ProcKey> =
-            self.flows.keys().map(|id| id.proc).collect();
-        self.processes.retain(|key, _| live.contains(key));
-    }
-
     #[must_use]
     pub fn snapshot(&self, ctx: SnapshotContext<'_>) -> Snapshot {
         let priced: Vec<Priced<'_>> = self
