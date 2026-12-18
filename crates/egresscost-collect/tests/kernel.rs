@@ -18,7 +18,7 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
@@ -209,6 +209,32 @@ fn every_segment_of_a_gso_packet_is_counted_with_its_headers() {
     assert!(
         packets >= payload / MSS,
         "counted {packets} packets for {payload} bytes in segments of {MSS}"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux, a compiled eBPF object, and CAP_BPF"]
+fn a_full_flow_map_counts_what_it_leaves_out() {
+    // One datagram to each of 65 536 loopback addresses, twice what the map
+    // holds, with no poll in between to empty it.
+    let mut collector = collector();
+    let _ = collector.poll().expect("initial drain");
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+    for n in 0..65_536 {
+        let to = Ipv4Addr::from(u32::from(Ipv4Addr::new(127, 1, 0, 0)) + n);
+        // Nothing listens, so the kernel answers with ICMP. Only the send
+        // matters here.
+        let _ = socket.send_to(b"egresscost", (to, 9));
+    }
+
+    let stats = collector.poll().expect("poll").stats;
+    assert!(
+        stats.flow_map_full > 0,
+        "65 536 destinations should overflow the flow map: {stats:?}"
+    );
+    assert!(
+        stats.flow_map_full_bytes >= stats.flow_map_full * 28,
+        "each packet left out carries at least an IPv4 and a UDP header: {stats:?}"
     );
 }
 
