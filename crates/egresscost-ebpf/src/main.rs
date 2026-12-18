@@ -247,10 +247,10 @@ pub fn tcp_sendmsg_locked(ctx: FEntryContext) -> u32 {
 }
 
 fn claim_socket(ctx: &FEntryContext) -> u32 {
-    // SAFETY: every function probed here takes `struct sock *` as its first
-    // argument. The verifier checks that against the function's BTF, so a
-    // mismatch fails to load rather than reading the wrong memory.
-    let sk: *const core::ffi::c_void = unsafe { ctx.arg(0) };
+    // Every function probed here takes `struct sock *` as its first argument.
+    // The verifier checks that against the function's BTF, so a mismatch
+    // fails to load rather than reading the wrong memory.
+    let sk: *const core::ffi::c_void = ctx.arg(0);
     claim(sk);
     0
 }
@@ -307,14 +307,14 @@ fn remember_name(tgid: u32) {
 fn socket_cookie_of_skb(ctx: &SkBuffContext) -> u64 {
     // SAFETY: the helper accepts a `struct __sk_buff *` for socket-aware
     // program types, which cgroup_skb is.
-    unsafe { aya_ebpf::helpers::gen::bpf_get_socket_cookie(ctx.skb.skb.cast()) }
+    unsafe { aya_ebpf::helpers::generated::bpf_get_socket_cookie(ctx.skb.skb.cast()) }
 }
 
 fn socket_cookie_of_sock(sk: *const core::ffi::c_void) -> u64 {
     // SAFETY: the pointer comes from a traced kernel function that takes or
     // returns a `struct sock *`. The helper handles a null or unusable pointer
     // by returning zero, which the caller treats as "no cookie".
-    unsafe { aya_ebpf::helpers::gen::bpf_get_socket_cookie(sk.cast_mut()) }
+    unsafe { aya_ebpf::helpers::generated::bpf_get_socket_cookie(sk.cast_mut()) }
 }
 
 fn bump(index: u32, by: u64) {
