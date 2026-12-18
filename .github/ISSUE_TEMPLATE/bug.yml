@@ -1,0 +1,40 @@
+---
+name: A wrong figure, or it will not run
+description: A cost, a byte count or an attribution that looks wrong, or a host where it fails.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what should have happened
+      description: The figure on screen, and what the bill or another tool says instead.
+    validations:
+      required: true
+  - type: textarea
+    id: capture
+    attributes:
+      label: Capture or output
+      description: >-
+        A capture from `egresscost record` reproduces a wrong figure best; attach
+        it if you can share it. Otherwise, the output of `egresscost report`.
+      render: text
+  - type: textarea
+    id: preflight
+    attributes:
+      label: Preflight
+      description: What `egresscost preflight` prints.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `egresscost --version` prints.
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      placeholder: "aws eu-west-3, Ubuntu 24.04, kernel 6.8"
