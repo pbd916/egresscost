@@ -181,7 +181,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: bench
-      # Not a performance gate -- runner timings are too noisy for that. This
+      # Not a performance gate: runner timings are too noisy for that. This
       # only proves the benchmark still compiles and completes, so it cannot
       # rot into something nobody can run when a number is actually needed.
       - run: cargo bench -p egresscost --bench pipeline

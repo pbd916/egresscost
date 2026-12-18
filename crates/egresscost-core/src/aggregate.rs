@@ -195,8 +195,8 @@ impl Aggregator {
         };
 
         // Grouped by identity, not by display name. Two processes can share a
-        // name -- and a recycled PID can share a number -- without being the
-        // same thing, and merging them would silently pool their cost.
+        // name, and a recycled PID a number, without being the same thing, and
+        // merging them would silently pool their cost.
         let mut order: Vec<Group> = Vec::new();
         let mut groups: HashMap<String, Vec<&Priced<'_>>> = HashMap::new();
         for item in items {

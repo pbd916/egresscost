@@ -3,7 +3,7 @@ name: data
 
 # The cloud IP-range files are build inputs, not repository contents: a few
 # megabytes that change weekly. What this workflow protects is the thing that
-# breaks quietly -- a provider changing the shape of their JSON, or a rate table
+# breaks quietly: a provider changing the shape of their JSON, or a rate table
 # quietly ageing past the point where its numbers mean anything.
 
 on:

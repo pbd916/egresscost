@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn automatic_detection_explains_itself() {
         // Whatever this host looks like, the reason must name the address the
-        // decision was made from -- an unexplained NAT charge is a bug report.
+        // decision was made from: an unexplained NAT charge is a bug report.
         let decision = detect_egress_via_nat(NatMode::Auto, None);
         assert!(
             decision.reason.contains("address") || decision.reason.contains("no route"),

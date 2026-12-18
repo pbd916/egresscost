@@ -252,7 +252,7 @@ impl UiState {
     }
 
     /// Collapses the selected row, or moves to its parent when it is already
-    /// collapsed -- the movement ncdu makes with the left arrow.
+    /// collapsed, as ncdu does with the left arrow.
     fn collapse(&mut self, rows: &[VisibleRow]) {
         let Some(row) = rows.get(self.selected) else {
             return;

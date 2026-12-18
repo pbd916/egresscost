@@ -1,5 +1,5 @@
 # `cargo xtask ...` needs this alias to resolve. Without it every documented
-# invocation -- and every CI workflow that calls one -- fails with
+# invocation, and every CI workflow that calls one, fails with
 # "no such command: xtask".
 [alias]
 xtask = "run --quiet --package xtask --"
