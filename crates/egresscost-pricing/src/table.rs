@@ -304,6 +304,16 @@ nat_processing = "0.045"
     }
 
     #[test]
+    fn rejects_a_negative_price_which_would_take_money_off_the_bill() {
+        let toml = SAMPLE.replace(r#"internet = "0.09""#, r#"internet = "-0.09""#);
+        let err = PriceTable::from_toml(&toml).unwrap_err().to_string();
+        assert!(
+            err.contains("-0.09"),
+            "error should name the bad value: {err}"
+        );
+    }
+
+    #[test]
     fn rejects_a_provider_key_it_does_not_know() {
         let toml = SAMPLE.replace("providers.gcp", "providers.oracle");
         assert!(matches!(
