@@ -146,7 +146,7 @@ jobs:
       - name: qemu and vmtest
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y qemu-system-x86 zstd
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 qemu-guest-agent zstd
           cargo install vmtest --locked
 
       - name: fetch the kernel image
