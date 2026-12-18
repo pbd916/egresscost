@@ -12,8 +12,8 @@ use std::process::Command;
 /// Written literally rather than by calling the library, so a change to the
 /// format that breaks other people's recordings fails here.
 const CAPTURE: &str = r#"{"version":2,"tool_version":"0.1.0","collector":"ebpf","provider":"aws","region":"us-east-1","availability_zone":"us-east-1a","egress_via_nat":true}
-{"elapsed_ms":500,"deltas":[{"tgid":100,"start_time_ns":1,"cgroup_id":0,"dest":"203.0.113.9","bytes":5368709120,"packets":3600},{"tgid":200,"start_time_ns":2,"cgroup_id":0,"dest":"10.0.9.9","bytes":1073741824,"packets":700}],"processes":[{"tgid":100,"start_time_ns":1,"comm":"nginx","cmdline":"nginx: worker process"},{"tgid":200,"start_time_ns":2,"comm":"pgbouncer"}],"stats":{"unattributed_bytes":0,"unattributed_packets":0,"flow_map_full":0}}
-{"elapsed_ms":1000,"deltas":[{"tgid":100,"start_time_ns":1,"dest":"203.0.113.9","bytes":5368709120,"packets":3600}],"processes":[],"stats":{"unattributed_bytes":1048576,"unattributed_packets":700,"flow_map_full":0}}
+{"elapsed_ms":500,"deltas":[{"tgid":100,"start_time_ns":1,"cgroup_id":0,"dest":"203.0.113.9","bytes":5368709120,"packets":3600},{"tgid":200,"start_time_ns":2,"cgroup_id":0,"dest":"10.0.9.9","bytes":1073741824,"packets":700}],"processes":[{"tgid":100,"start_time_ns":1,"comm":"nginx","cmdline":"nginx: worker process"},{"tgid":200,"start_time_ns":2,"comm":"pgbouncer"}],"stats":{"flow_map_full":0,"flow_map_full_bytes":0}}
+{"elapsed_ms":1000,"deltas":[{"tgid":100,"start_time_ns":1,"dest":"203.0.113.9","bytes":5368709120,"packets":3600}],"processes":[],"stats":{"flow_map_full":700,"flow_map_full_bytes":1048576}}
 "#;
 
 fn binary() -> std::path::PathBuf {
@@ -158,14 +158,14 @@ fn the_csv_report_has_one_row_per_node() {
 }
 
 #[test]
-fn unattributed_bytes_are_reported_not_dropped() {
+fn bytes_the_kernel_could_not_count_are_reported() {
     let capture = capture();
     let (stdout, _, ok) = replay(&capture, &[]);
     assert!(ok);
-    // The second frame's stats record bytes the kernel could not attribute.
-    // They must reach the reader.
+    // The second frame's stats record bytes that found the flow map full.
+    // They are in no row, so the warning is the only place they show.
     assert!(
-        stdout.contains("unattributed") || stdout.contains("could not be attached"),
+        stdout.contains("in 700 packets found the kernel flow map full"),
         "{stdout}"
     );
 }

@@ -296,9 +296,10 @@ pub fn describe_warning(warning: &Warning) -> String {
             "{} ({share_percent}%) could not be attached to a process; the totals include them",
             format::bytes(*bytes)
         ),
-        Warning::FlowMapFull { events } => format!(
-            "the kernel flow map filled {events} times, so some flows were evicted; \
-             figures may be low"
+        Warning::FlowMapFull { packets, bytes } => format!(
+            "{} in {packets} packets found the kernel flow map full and were not counted; \
+             the totals are low by that much",
+            format::bytes(*bytes)
         ),
         Warning::NoHostIdentity => {
             "this host's cloud and region are unknown, so nothing is priced; \
@@ -559,11 +560,14 @@ nat_processing = "0.045"
         let mut f = Fixture::new(false);
         f.aggregator.record_stats(KernelStats {
             flow_map_full: 3,
-            ..Default::default()
+            flow_map_full_bytes: 4500,
         });
         f.ingest(flow(100, "203.0.113.9"), GIB);
         let out = f.render(ReportFormat::Table);
-        assert!(out.contains("flow map filled 3 times"), "{out}");
+        assert!(
+            out.contains("in 3 packets found the kernel flow map full"),
+            "{out}"
+        );
     }
 
     #[test]

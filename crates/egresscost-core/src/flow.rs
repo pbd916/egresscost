@@ -49,7 +49,8 @@ pub struct PodRef {
 /// tool stays honest about what it missed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct KernelStats {
-    pub unattributed_packets: u64,
-    pub unattributed_bytes: u64,
+    /// Packets left out of the flow map because it was full.
     pub flow_map_full: u64,
+    /// Bytes in those packets: what the totals are short by.
+    pub flow_map_full_bytes: u64,
 }

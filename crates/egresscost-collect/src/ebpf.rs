@@ -299,9 +299,8 @@ impl EbpfCollector {
             })
         };
         KernelStats {
-            unattributed_packets: read(stat::UNATTRIBUTED_PACKETS),
-            unattributed_bytes: read(stat::UNATTRIBUTED_BYTES),
             flow_map_full: read(stat::FLOW_MAP_FULL),
+            flow_map_full_bytes: read(stat::FLOW_MAP_FULL_BYTES),
         }
     }
 
