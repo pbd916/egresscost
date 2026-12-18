@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use egresscost_abi::ProcKey;
-use egresscost_core::{ContainerRef, ProcessMeta};
+use egresscost_core::ProcessMeta;
 
 /// Process identities, read from `/proc` again on every poll.
 ///
@@ -160,19 +160,14 @@ pub fn read_process(proc_root: &Path, tgid: u32, max_cmdline: usize) -> Option<P
     let cmdline = std::fs::read(dir.join("cmdline"))
         .ok()
         .and_then(|raw| parse_cmdline(&raw, max_cmdline));
-    let container = std::fs::read_to_string(dir.join("cgroup"))
+    let container_id = std::fs::read_to_string(dir.join("cgroup"))
         .ok()
-        .and_then(|c| parse_container_id(&c))
-        .map(|id| ContainerRef {
-            id,
-            name: None,
-            pod: None,
-        });
+        .and_then(|c| parse_container_id(&c));
 
     Some(ProcessMeta {
         comm,
         cmdline,
-        container,
+        container_id,
     })
 }
 

@@ -57,10 +57,6 @@ const PIVOTS: &[(&str, &[Dimension])] = &[
             Dimension::Destination,
         ],
     ),
-    (
-        "pod",
-        &[Dimension::Pod, Dimension::Container, Dimension::Destination],
-    ),
 ];
 
 /// The view's state.
@@ -558,13 +554,13 @@ nat_processing = "0.045"
         let mut ui = UiState::new();
         let first = ui.pivot_name();
         let mut seen = vec![first];
-        for _ in 0..4 {
+        for _ in 0..3 {
             press(&mut ui, &w, &[Key::Char('p')]);
             seen.push(ui.pivot_name());
         }
         press(&mut ui, &w, &[Key::Char('p')]);
         assert_eq!(ui.pivot_name(), first, "cycling returns to the start");
-        assert_eq!(seen.len(), 5, "every pivot is reachable");
+        assert_eq!(seen.len(), 4, "every pivot is reachable");
         assert!(seen.contains(&"destination"));
         assert!(seen.contains(&"container"));
     }

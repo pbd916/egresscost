@@ -303,25 +303,22 @@ impl Aggregator {
                     tag: Some(format!("pid {}", proc.tgid)),
                 }
             }
-            Dimension::Container => plain(
-                self.processes
+            Dimension::Container => {
+                let id = self
+                    .processes
                     .get(&item.id.proc)
-                    .and_then(|m| m.container.as_ref())
-                    .map_or_else(
-                        || "(host)".to_owned(),
-                        |c| c.name.clone().unwrap_or_else(|| c.id.clone()),
-                    ),
-            ),
-            Dimension::Pod => plain(
-                self.processes
-                    .get(&item.id.proc)
-                    .and_then(|m| m.container.as_ref())
-                    .and_then(|c| c.pod.as_ref())
-                    .map_or_else(
-                        || "(not in a pod)".to_owned(),
-                        |p| format!("{}/{}", p.namespace, p.name),
-                    ),
-            ),
+                    .and_then(|m| m.container_id.as_deref());
+                match id {
+                    None => plain("(host)".to_owned()),
+                    // Shown as the 12 characters `docker ps` and `crictl ps`
+                    // print, keyed by the whole id.
+                    Some(id) => Group {
+                        key: id.to_owned(),
+                        label: id.get(..12).unwrap_or(id).to_owned(),
+                        tag: None,
+                    },
+                }
+            }
             Dimension::PathClass => plain(item.cost.class.label().to_owned()),
             Dimension::Region => plain(item.dest.map_or_else(
                 || INTERNET.to_owned(),
@@ -400,7 +397,6 @@ mod tests {
     };
 
     use super::*;
-    use crate::flow::ContainerRef;
     use crate::snapshot::{Dimension, Pivot, Warning};
 
     const PRICES: &str = r#"
@@ -804,24 +800,22 @@ nat_processing = "0.045"
     }
 
     #[test]
-    fn a_container_is_used_as_the_label_when_pivoting_by_container() {
+    fn a_container_is_labelled_by_its_short_id_when_pivoting_by_container() {
         let mut agg = Aggregator::new();
         agg.record_process(
             proc(100),
             ProcessMeta {
                 comm: Some("nginx".into()),
-                container: Some(ContainerRef {
-                    id: "abc123".into(),
-                    name: Some("web".into()),
-                    pod: None,
-                }),
+                container_id: Some(
+                    "3f2a1b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708".into(),
+                ),
                 ..Default::default()
             },
         );
         agg.ingest(delta(flow(100, "203.0.113.9"), GIB));
         let f = Fixture::new(false);
         let snap = f.snapshot(&agg, &Pivot::new(vec![Dimension::Container]));
-        assert_eq!(snap.roots[0].label, "web");
+        assert_eq!(snap.roots[0].label, "3f2a1b4c5d6e");
     }
 
     #[test]

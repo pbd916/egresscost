@@ -10,7 +10,6 @@ use egresscost_pricing::{Confidence, CostModel, Money, PathClass};
 pub enum Dimension {
     Process,
     Container,
-    Pod,
     PathClass,
     Region,
     Service,
@@ -132,7 +131,6 @@ impl Dimension {
         match self {
             Self::Process => "process",
             Self::Container => "container",
-            Self::Pod => "pod",
             Self::PathClass => "path",
             Self::Region => "region",
             Self::Service => "service",
