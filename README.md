@@ -27,7 +27,7 @@ WHAT                                    BYTES     SHARE     COST
 ```
 
 <details>
-<summary>GCP, europe-west9, no NAT: a cross-region transfer</summary>
+<summary>GCP, <code>europe-west9</code>, no NAT: a cross-region transfer</summary>
 
 ```text
 egresscost gcp europe-west9 (europe-west9-a)
@@ -49,7 +49,7 @@ WHAT                                    BYTES     SHARE     COST
 </details>
 
 <details>
-<summary>Azure, francecentral, behind a NAT Gateway: in-region storage still costs</summary>
+<summary>Azure, <code>francecentral</code>, behind a NAT Gateway: in-region storage still costs</summary>
 
 ```text
 egresscost azure francecentral (francecentral-1)
@@ -280,10 +280,10 @@ which every cloud host calls all the time.
 
 **NAT Gateway processing** is a separate charge, on public destinations only.
 It is why in-region S3, free on paper, still costs $0.045 per GiB through a NAT
-Gateway in us-east-1 ($0.05 in eu-west-3). To detect a NAT, the tool connects a
-UDP socket, which sends nothing, and reads the source address the kernel picks.
-A private one means something translates the traffic. The header gives the
-reason for the decision.
+Gateway in `us-east-1` ($0.05 in `eu-west-3`). To detect a NAT, the tool
+connects a UDP socket, which sends nothing, and reads the source address the
+kernel picks. A private one means something translates the traffic. The header
+gives the reason for the decision.
 
 **Money is an integer count of nano-USD.** No float on any cost path. Cost is
 computed from a byte total, so small transfers do not pile up rounding errors.
