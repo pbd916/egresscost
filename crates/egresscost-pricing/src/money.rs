@@ -186,16 +186,23 @@ impl fmt::Display for Money {
 impl<'de> serde::Deserialize<'de> for Money {
     /// Accepts only a decimal *string*. A TOML float would silently round a
     /// published price, so it is rejected at the type level rather than
-    /// tolerated and corrected later.
+    /// tolerated and corrected later. Only price tables are read this way, so a
+    /// negative amount, which would take money off every bill, is refused too.
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;
         impl serde::de::Visitor<'_> for V {
             type Value = Money;
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a decimal USD amount written as a string, such as \"0.09\"")
+                f.write_str(
+                    "a decimal USD amount of zero or more, written as a string, such as \"0.09\"",
+                )
             }
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Money, E> {
-                Money::from_usd_str(v).map_err(E::custom)
+                let m = Money::from_usd_str(v).map_err(E::custom)?;
+                if m < Money::ZERO {
+                    return Err(E::invalid_value(serde::de::Unexpected::Str(v), &self));
+                }
+                Ok(m)
             }
         }
         d.deserialize_str(V)
