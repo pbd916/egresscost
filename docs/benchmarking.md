@@ -9,7 +9,7 @@ kernel programs cost per *packet*, and userspace costs per *snapshot*.
 cargo bench -p egresscost --bench pipeline
 ```
 
-A plain binary rather than a criterion harness — the figures that matter here
+A plain binary rather than a criterion harness: the figures that matter here
 are milliseconds per snapshot on realistic data, not nanosecond deltas, and it
 keeps a heavyweight dev-dependency out of the tree. It reports the **best of
 seven batches**: on a laptop a mean measures whatever else the machine was
@@ -56,11 +56,11 @@ sudo ./scripts/bench-overhead.sh 20
 
 Pushes a fixed amount of traffic over loopback with the programs detached, then
 attached, and compares wall time and CPU. Needs Linux, a compiled object, and an
-otherwise idle host — on a shared CI runner the noise exceeds the effect.
+otherwise idle host: on a shared CI runner the noise exceeds the effect.
 
 **This has not been run.** The per-packet path is one hash lookup plus one
 per-CPU update, with no allocation and no per-packet userspace wakeup, so the
-cost should be small — but "should be" is not a measurement, and until somebody
+cost should be small. "Should be" is not a measurement, though, and until somebody
 runs this on a real kernel the README makes no claim about it.
 
 ## What is not measured
