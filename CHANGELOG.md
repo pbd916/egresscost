@@ -13,12 +13,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The minimum supported Rust is 1.98, which aya 0.16 requires; it was 1.88.
   The pinned toolchain moves from 1.90.0 to 1.100.1.
 - The rate table is refreshed: retrieved 2026-12-18.
-- The README's example runs in eu-west-3, Paris.
+- The README has an example for each cloud: AWS in `eu-west-3`, GCP in
+  `europe-west9`, Azure in `francecentral`.
 
 ### Fixed
 
-- NAT Gateway processing in eu-west-3 costs $0.05 per GiB, not the $0.045 of
-  the US regions.
+- NAT Gateway processing in `eu-west-3` costs $0.05 per GiB, not the $0.045
+  of the US regions.
 - The egress program attaches again. aya 0.16 passed BPF_F_ALLOW_MULTI to
   `bpf_link_create`, which the kernel refuses with EINVAL, so nothing was
   counted.
