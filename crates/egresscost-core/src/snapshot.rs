@@ -56,8 +56,9 @@ pub struct Node {
 pub enum Warning {
     /// The kernel counted bytes it could not attach to a process.
     UnattributedBytes { bytes: u64, share_percent: u8 },
-    /// The flow map filled, so some flows were merged or dropped.
-    FlowMapFull { events: u64 },
+    /// The kernel flow map was full, so these packets are missing from the
+    /// totals.
+    FlowMapFull { packets: u64, bytes: u64 },
     /// We do not know which cloud or region we are in, so nothing can be priced.
     NoHostIdentity,
     /// Private traffic we cannot place without an AZ map.

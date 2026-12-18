@@ -39,7 +39,7 @@ use aya_ebpf::helpers::{
     bpf_get_current_cgroup_id, bpf_get_current_comm, bpf_get_current_pid_tgid,
 };
 use aya_ebpf::macros::{cgroup_skb, fentry, map};
-use aya_ebpf::maps::{LruHashMap, LruPerCpuHashMap, PerCpuArray};
+use aya_ebpf::maps::{LruHashMap, PerCpuArray, PerCpuHashMap};
 use aya_ebpf::programs::{FEntryContext, SkBuffContext};
 use egresscost_abi::{stat, FlowKey, FlowStat, ProcInfo, SockOwner, AF_INET, AF_INET6, COMM_LEN};
 
@@ -47,11 +47,12 @@ use egresscost_abi::{stat, FlowKey, FlowStat, ProcInfo, SockOwner, AF_INET, AF_I
 /// never drop traffic, so this is the only value it ever returns.
 const ALLOW: i32 = 1;
 
-/// Sized for a busy host. Both are LRU, so a burst of short-lived sockets
-/// evicts rather than failing, and the eviction shows up in `STATS`.
+/// Sized for a busy host. Both maps are LRU: an eviction costs an owner or a
+/// name, never a byte, and the next send claims the socket again.
 const MAX_SOCKETS: u32 = 65_536;
 const MAX_PROCESSES: u32 = 16_384;
-/// Per-CPU, so the real entry count is this times the CPU count.
+/// Process and destination pairs seen between two polls. Each entry holds one
+/// counter per CPU, so memory grows with the CPU count, not the entry count.
 const MAX_FLOWS: u32 = 32_768;
 
 /// Socket cookie to the process that owns it, written from process context.
@@ -65,12 +66,11 @@ static PROC_INFO: LruHashMap<u32, ProcInfo> = LruHashMap::with_max_entries(MAX_P
 
 /// The byte counter, already joined to a process.
 ///
-/// Per-CPU, so the read-modify-write below needs no atomics. LRU, so a
-/// userspace stall or a pathological fan-out evicts old entries instead of
-/// wedging the map full for the rest of the capture.
+/// Per-CPU, so the read-modify-write below needs no atomics. Not LRU: an
+/// eviction would drop a counter and its bytes without a trace, while a
+/// refused insert is counted in `STATS`. Each poll empties the map.
 #[map]
-static FLOW_BYTES: LruPerCpuHashMap<FlowKey, FlowStat> =
-    LruPerCpuHashMap::with_max_entries(MAX_FLOWS, 0);
+static FLOW_BYTES: PerCpuHashMap<FlowKey, FlowStat> = PerCpuHashMap::with_max_entries(MAX_FLOWS, 0);
 
 /// Counters that let userspace say what it missed.
 #[map]
@@ -96,14 +96,9 @@ fn try_egress(ctx: &SkBuffContext) -> Result<(), ()> {
         _ => return Ok(()),
     }?;
 
-    let Some(owner) = lookup_owner(ctx) else {
-        // The bytes are still counted, under tgid 0. Totals stay right even
-        // when attribution does not, and userspace shows the gap.
-        bump(stat::UNATTRIBUTED_PACKETS, 1);
-        bump(stat::UNATTRIBUTED_BYTES, u64::from(ctx.len()));
-        return count(ctx, &peer, SockOwner::default());
-    };
-
+    // Without an owner the bytes are still counted, under tgid 0: the totals
+    // stay right when the attribution does not, and userspace shows the gap.
+    let owner = lookup_owner(ctx).unwrap_or_default();
     count(ctx, &peer, owner)
 }
 
@@ -162,8 +157,10 @@ fn count(ctx: &SkBuffContext, peer: &Peer, owner: SockOwner) -> Result<(), ()> {
 
     let fresh = FlowStat { bytes, packets: 1 };
     if FLOW_BYTES.insert(&key, &fresh, BPF_ANY.into()).is_err() {
-        // The map is full. Say so rather than silently under-counting.
+        // Full until the next poll drains it. These bytes cannot be counted
+        // per flow, so their sum is, and userspace reports the gap.
         bump(stat::FLOW_MAP_FULL, 1);
+        bump(stat::FLOW_MAP_FULL_BYTES, bytes);
     }
     Ok(())
 }

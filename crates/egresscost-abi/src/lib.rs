@@ -91,14 +91,12 @@ pub struct ProcInfo {
 
 /// Indices into the `STATS` array.
 pub mod stat {
-    /// Packets counted but not attributable to a process.
-    pub const UNATTRIBUTED_PACKETS: u32 = 0;
-    /// Bytes counted but not attributable to a process.
-    pub const UNATTRIBUTED_BYTES: u32 = 1;
-    /// Flow-map insertions that failed because the map was full.
-    pub const FLOW_MAP_FULL: u32 = 2;
+    /// Packets left out of the flow map because it was full.
+    pub const FLOW_MAP_FULL: u32 = 0;
+    /// Bytes in those packets.
+    pub const FLOW_MAP_FULL_BYTES: u32 = 1;
     /// Number of counters.
-    pub const COUNT: u32 = 3;
+    pub const COUNT: u32 = 2;
 }
 
 impl FlowKey {

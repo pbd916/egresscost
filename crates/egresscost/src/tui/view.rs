@@ -617,7 +617,7 @@ nat_processing = "0.045"
         let mut agg = aggregator();
         agg.record_stats(KernelStats {
             flow_map_full: 5,
-            ..Default::default()
+            flow_map_full_bytes: 7500,
         });
         let text = draw(
             &agg,
@@ -628,7 +628,7 @@ nat_processing = "0.045"
             24,
         )
         .join("\n");
-        assert!(text.contains("flow map filled"), "{text}");
+        assert!(text.contains("found the kernel flow map full"), "{text}");
     }
 
     #[test]

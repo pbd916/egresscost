@@ -82,11 +82,9 @@ pub struct ProcessRecord {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatsRecord {
     #[serde(default)]
-    pub unattributed_packets: u64,
-    #[serde(default)]
-    pub unattributed_bytes: u64,
-    #[serde(default)]
     pub flow_map_full: u64,
+    #[serde(default)]
+    pub flow_map_full_bytes: u64,
 }
 
 impl DeltaRecord {
@@ -168,9 +166,8 @@ impl CaptureFrame {
             deltas: self.deltas.iter().map(DeltaRecord::to_delta).collect(),
             processes: self.processes.iter().map(ProcessRecord::split).collect(),
             stats: KernelStats {
-                unattributed_packets: self.stats.unattributed_packets,
-                unattributed_bytes: self.stats.unattributed_bytes,
                 flow_map_full: self.stats.flow_map_full,
+                flow_map_full_bytes: self.stats.flow_map_full_bytes,
             },
         }
     }
@@ -186,9 +183,8 @@ impl CaptureFrame {
                 .map(|(k, m)| ProcessRecord::join(*k, m))
                 .collect(),
             stats: StatsRecord {
-                unattributed_packets: poll.stats.unattributed_packets,
-                unattributed_bytes: poll.stats.unattributed_bytes,
                 flow_map_full: poll.stats.flow_map_full,
+                flow_map_full_bytes: poll.stats.flow_map_full_bytes,
             },
         }
     }
@@ -303,8 +299,8 @@ mod tests {
                 },
             )],
             stats: KernelStats {
-                unattributed_bytes: 7,
-                ..Default::default()
+                flow_map_full: 2,
+                flow_map_full_bytes: 7,
             },
         }
     }
