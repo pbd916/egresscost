@@ -3,7 +3,7 @@ name = "egresscost-ebpf"
 description = "Kernel-side eBPF programs for egresscost"
 version = "0.1.0"
 edition = "2021"
-license = "Apache-2.0 OR MIT"
+license = "MIT"
 publish = false
 
 # This crate builds for bpfel-unknown-none with a pinned nightly toolchain, so
