@@ -6,7 +6,7 @@ cannot drift apart:
 @AGENTS.md
 
 Start with its **Code map** section: it gives the path a byte takes through the
-system, then a file-by-file index, then a table mapping common questions
+system, then an index by crate, then a table mapping common questions
 ("why is this figure wrong?", "why is this row labelled that?") to the function
 to read first. That is a faster way in than grepping.
 
