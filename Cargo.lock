@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "egresscost"
-version = "0.1.0"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -556,14 +556,14 @@ dependencies = [
 
 [[package]]
 name = "egresscost-abi"
-version = "0.1.0"
+version = "0.0.2"
 dependencies = [
  "aya",
 ]
 
 [[package]]
 name = "egresscost-collect"
-version = "0.1.0"
+version = "0.0.2"
 dependencies = [
  "aya",
  "egresscost-abi",
@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "egresscost-core"
-version = "0.1.0"
+version = "0.0.2"
 dependencies = [
  "egresscost-abi",
  "egresscost-netmap",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "egresscost-netmap"
-version = "0.1.0"
+version = "0.0.2"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "egresscost-pricing"
-version = "0.1.0"
+version = "0.0.2"
 dependencies = [
  "egresscost-netmap",
  "proptest",
@@ -2403,7 +2403,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "clap",
