@@ -8,6 +8,31 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- Control characters in process names, command lines and container ids
+  become `?` before any view or report uses them: a newline in a name forged
+  rows in the table report.
+- A CSV field that starts like a formula (`=`, `+`, `-`, `@`) gets a leading
+  quote, so a spreadsheet does not run a process name.
+- A region or zone from the metadata service is used only if it is made of
+  lowercase letters, digits and hyphens. Off a cloud, whoever answered that
+  address could send escape sequences through `egresscost prices`.
+- Captures and exports refuse a link, or a file of another user's, and an
+  existing file is made private before it is written.
+- A binary that runs with capabilities attaches only at the root of the
+  cgroup v2 mount, so `--cgroup` cannot lift an ancestor's egress filter.
+- The kernel renews a process's name on each send, so a reused PID no longer
+  shows the name its previous holder chose.
+- A process name that is not UTF-8 no longer hides the command line and the
+  container of its process.
+- The tool keeps at most 250,000 flows and 65,536 processes; a warning counts
+  the bytes of new flows past that, which no longer grow its memory.
+- `egresscost preflight` gives the install for one group, as the README does.
+- CI jobs get a read-only token, which no checkout keeps on disk, and run
+  pinned versions of vmtest and the test kernels. The release build no longer
+  restores a cache that other workflows can write.
+
 ## [0.0.3] - 2026-12-19
 
 ### Security
