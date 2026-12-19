@@ -61,7 +61,8 @@ pub struct Common {
     #[arg(long, global = true, value_name = "FILE")]
     pub ranges: Option<PathBuf>,
 
-    /// Compiled eBPF object, when it is not embedded in this binary.
+    /// Compiled eBPF object, for a build that does not embed one. Refused when
+    /// the binary runs with capabilities: it would lend them to any program.
     #[arg(long, global = true, value_name = "FILE")]
     pub bpf_object: Option<PathBuf>,
 
