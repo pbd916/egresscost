@@ -177,11 +177,15 @@ jobs:
           ---
 
           Static binaries, with the eBPF programs and the cloud IP ranges compiled
-          in. They need Linux 5.12 or newer with BTF, and cgroup v2: run
-          `egresscost preflight` first. Prefer capabilities to root:
+          in. They need Linux 5.12 or newer with BTF, and cgroup v2, which
+          `egresscost preflight` checks. The binary sees every process's traffic:
+          let only root and one group run it, and set the capabilities last,
+          because changing the file clears them:
 
           ```
-          sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep ./egresscost
+          sudo groupadd --system egresscost
+          sudo install -o root -g egresscost -m 0750 egresscost /usr/local/bin/
+          sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep /usr/local/bin/egresscost
           ```
 
           `prices.toml` holds published list prices, dated. For negotiated rates,
