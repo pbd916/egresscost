@@ -473,3 +473,47 @@ pub fn load_object(explicit: Option<&Path>) -> Result<std::borrow::Cow<'static, 
             )
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{object_path, DEFAULT_OBJECT};
+
+    #[test]
+    fn a_binary_with_capabilities_refuses_the_object_its_caller_names() {
+        let evil = Some(Path::new("/tmp/evil.o"));
+        let err = object_path(evil, None, false, true).unwrap_err();
+        assert!(err.contains("runs with capabilities"), "{err}");
+        let err = object_path(evil, None, true, false).unwrap_err();
+        assert!(err.contains("embeds"), "{err}");
+    }
+
+    #[test]
+    fn a_binary_with_capabilities_ignores_the_environment() {
+        let evil = Some(PathBuf::from("/tmp/evil.o"));
+        assert_eq!(
+            object_path(None, evil.clone(), false, true),
+            Ok(Some(PathBuf::from(DEFAULT_OBJECT)))
+        );
+        assert_eq!(object_path(None, evil, true, false), Ok(None));
+    }
+
+    #[test]
+    fn a_development_build_loads_the_object_it_is_given() {
+        let named = Some(Path::new("named.o"));
+        let from_env = Some(PathBuf::from("env.o"));
+        assert_eq!(
+            object_path(named, from_env.clone(), false, false),
+            Ok(Some(PathBuf::from("named.o")))
+        );
+        assert_eq!(
+            object_path(None, from_env, false, false),
+            Ok(Some(PathBuf::from("env.o")))
+        );
+        assert_eq!(
+            object_path(None, None, false, false),
+            Ok(Some(PathBuf::from(DEFAULT_OBJECT)))
+        );
+    }
+}
