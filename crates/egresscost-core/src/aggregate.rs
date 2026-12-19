@@ -1041,4 +1041,56 @@ nat_processing = "0.045"
         // 0.09 * (30*24*3600 / 10) = 23328
         assert_eq!(monthly, usd("23328"));
     }
+
+    #[test]
+    fn control_characters_in_a_process_name_become_question_marks() {
+        let mut agg = Aggregator::new();
+        agg.record_process(
+            proc(100),
+            ProcessMeta {
+                comm: Some("evil\n! fake\x1b[2J".into()),
+                cmdline: Some("run\r\x07".into()),
+                ..Default::default()
+            },
+        );
+        agg.ingest(delta(flow(100, "203.0.113.9"), GIB));
+        let f = Fixture::new(false);
+        let root = &f.snapshot(&agg, &Pivot::by_process()).roots[0];
+        assert_eq!(root.label, "evil?! fake?[2J");
+        assert_eq!(root.detail.as_deref(), Some("run??"));
+    }
+
+    #[test]
+    fn flows_past_the_limit_are_counted_in_a_warning_not_kept() {
+        let mut agg = Aggregator::with_flow_limit(2);
+        agg.ingest(delta(flow(1, "203.0.113.1"), GIB));
+        agg.ingest(delta(flow(1, "203.0.113.2"), GIB));
+        agg.ingest(delta(flow(1, "203.0.113.3"), 3000));
+        // A flow already held keeps counting.
+        agg.ingest(delta(flow(1, "203.0.113.1"), GIB));
+        assert_eq!(agg.flow_count(), 2);
+
+        let f = Fixture::new(false);
+        let snap = f.snapshot(&agg, &Pivot::by_process());
+        assert_eq!(snap.totals.bytes, 3 * GIB);
+        assert!(
+            snap.warnings.contains(&Warning::FlowLimit {
+                flows: 2,
+                packets: 3,
+                bytes: 3000,
+            }),
+            "got {:?}",
+            snap.warnings
+        );
+
+        agg.reset();
+        let snap = f.snapshot(&agg, &Pivot::by_process());
+        assert!(
+            !snap
+                .warnings
+                .iter()
+                .any(|w| matches!(w, Warning::FlowLimit { .. })),
+            "a reset forgets the dropped flows"
+        );
+    }
 }

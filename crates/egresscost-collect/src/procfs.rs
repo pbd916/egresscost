@@ -189,6 +189,24 @@ mod tests {
                          987654 12345678 500 18446744073709551615 1 2 3";
 
     #[test]
+    fn a_name_that_is_not_utf8_keeps_the_command_line_and_container() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("42");
+        std::fs::create_dir(&dir).unwrap();
+        let mut stat = b"42 (bad\xff) S".to_vec();
+        stat.extend_from_slice(&NGINX.as_bytes()[NGINX.find(')').unwrap() + 3..]);
+        std::fs::write(dir.join("stat"), stat).unwrap();
+        std::fs::write(dir.join("cmdline"), b"worker\0--fast\0").unwrap();
+        let id = "a".repeat(64);
+        std::fs::write(dir.join("cgroup"), format!("0::/docker-{id}.scope\n")).unwrap();
+
+        let meta = read_process(root.path(), 42, 100).expect("still read");
+        assert_eq!(meta.comm.as_deref(), Some("bad\u{fffd}"));
+        assert_eq!(meta.cmdline.as_deref(), Some("worker --fast"));
+        assert_eq!(meta.container_id, Some(id));
+    }
+
+    #[test]
     fn reads_the_start_time() {
         assert_eq!(parse_start_time(NGINX), Some(987_654));
     }

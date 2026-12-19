@@ -743,6 +743,16 @@ nat_processing = "0.045"
     }
 
     #[test]
+    fn a_csv_field_that_starts_like_a_formula_gets_a_leading_quote() {
+        assert_eq!(csv_field("=HYPERLINK(1)"), "'=HYPERLINK(1)");
+        assert_eq!(csv_field("+1"), "'+1");
+        assert_eq!(csv_field("-1"), "'-1");
+        assert_eq!(csv_field("@SUM(A1)"), "'@SUM(A1)");
+        assert_eq!(csv_field("=A1,B1"), "\"'=A1,B1\"");
+        assert_eq!(csv_field("a=b"), "a=b");
+    }
+
+    #[test]
     fn a_process_name_with_a_comma_survives_the_csv() {
         let mut f = Fixture::new(false);
         f.name(100, "weird,name")
