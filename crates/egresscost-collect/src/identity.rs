@@ -50,6 +50,16 @@ impl Detection {
     }
 }
 
+/// Whether a region or zone name from the metadata service looks like one:
+/// lowercase letters, digits and hyphens. Whoever answers that address off a
+/// cloud could otherwise put escape sequences into what the tool prints.
+fn is_place_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// Strips the zone suffix from an AWS availability zone.
 ///
 /// `us-east-1a` is in region `us-east-1`. Local and wavelength zones carry
@@ -58,6 +68,9 @@ impl Detection {
 /// `us-east-1-bos-1a`.
 #[must_use]
 pub fn aws_region_from_az(az: &str) -> Option<String> {
+    if !is_place_name(az) {
+        return None;
+    }
     let last_digit = az.rfind(|c: char| c.is_ascii_digit())?;
     let tail = &az[last_digit + 1..];
     if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_lowercase()) {
@@ -71,7 +84,7 @@ pub fn aws_region_from_az(az: &str) -> Option<String> {
 #[must_use]
 pub fn gcp_zone_and_region(response: &str) -> Option<(String, String)> {
     let zone = response.trim().rsplit('/').next()?.trim();
-    if zone.is_empty() {
+    if !is_place_name(zone) {
         return None;
     }
     let region = zone.rsplit_once('-').map(|(head, _)| head.to_owned())?;
@@ -85,13 +98,13 @@ pub fn azure_location_and_zone(body: &str) -> Option<(String, Option<String>)> {
     let doc: serde_json::Value = serde_json::from_str(body).ok()?;
     let compute = doc.get("compute")?;
     let location = compute.get("location")?.as_str()?.to_owned();
-    if location.is_empty() {
+    if !is_place_name(&location) {
         return None;
     }
     let zone = compute
         .get("zone")
         .and_then(serde_json::Value::as_str)
-        .filter(|z| !z.is_empty())
+        .filter(|z| is_place_name(z))
         .map(|z| format!("{location}-{z}"));
 
     Some((location, zone))
