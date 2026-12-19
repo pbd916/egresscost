@@ -53,8 +53,15 @@ impl Aggregator {
         entry.packets = entry.packets.saturating_add(delta.packets);
     }
 
-    /// Attaches a name and container to a process.
+    /// Attaches a name and container to a process. Control characters in
+    /// them become `?`: a process names itself, and a newline or an escape
+    /// sequence would forge rows in a report or act on the terminal.
     pub fn record_process(&mut self, key: ProcKey, meta: ProcessMeta) {
+        let meta = ProcessMeta {
+            comm: meta.comm.map(printable),
+            cmdline: meta.cmdline.map(printable),
+            container_id: meta.container_id.map(printable),
+        };
         self.processes.insert(key, meta);
     }
 
@@ -375,6 +382,17 @@ const fn confidence_rank(c: Confidence) -> u8 {
         Confidence::Priced => 0,
         Confidence::NoRate => 1,
         Confidence::NotPriceable => 2,
+    }
+}
+
+/// Replaces control characters with `?`.
+fn printable(text: String) -> String {
+    if text.contains(char::is_control) {
+        text.chars()
+            .map(|c| if c.is_control() { '?' } else { c })
+            .collect()
+    } else {
+        text
     }
 }
 
