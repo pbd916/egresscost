@@ -73,5 +73,6 @@ Named so nobody mistakes silence for a good result:
   reports. What running full costs under sustained load is not measured.
 - **Long runs.** Nothing has run for more than a minute. Memory over hours is
   unobserved: the aggregator keeps every flow since the start or the last
-  reset, and `Identities` forgets a process once it has exited.
+  reset, up to 250,000, and counts what new flows carry past that in a
+  warning. `Identities` forgets a process once it has exited.
 - **High packet rates.** Everything above is at laptop loopback rates.
