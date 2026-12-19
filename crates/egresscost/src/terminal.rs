@@ -194,7 +194,8 @@ fn export(
         snapshot.totals.bytes
     );
     let mut file = std::io::BufWriter::new(
-        std::fs::File::create(&name).with_context(|| format!("creating {name}"))?,
+        crate::app::create_private(std::path::Path::new(&name))
+            .with_context(|| format!("creating {name}"))?,
     );
     report::write(
         &mut file,
