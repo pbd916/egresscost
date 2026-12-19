@@ -507,7 +507,7 @@ pub fn load_object(explicit: Option<&Path>) -> Result<std::borrow::Cow<'static, 
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{object_path, DEFAULT_OBJECT};
+    use super::{attach_point_allowed, object_path, DEFAULT_OBJECT};
 
     #[test]
     fn a_binary_with_capabilities_refuses_the_object_its_caller_names() {
@@ -516,6 +516,15 @@ mod tests {
         assert!(err.contains("runs with capabilities"), "{err}");
         let err = object_path(evil, None, true, false).unwrap_err();
         assert!(err.contains("embeds"), "{err}");
+    }
+
+    #[test]
+    fn a_binary_with_capabilities_attaches_only_at_a_mount_root() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(attach_point_allowed(dir.path(), false));
+        assert!(!attach_point_allowed(dir.path(), true));
+        assert!(attach_point_allowed(Path::new("/"), true));
+        assert!(!attach_point_allowed(Path::new("/no/such/cgroup"), true));
     }
 
     #[test]

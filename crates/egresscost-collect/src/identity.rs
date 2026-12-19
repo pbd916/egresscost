@@ -373,6 +373,22 @@ mod tests {
     }
 
     #[test]
+    fn a_metadata_answer_with_control_characters_is_not_a_place() {
+        assert_eq!(aws_region_from_az("us-east-1\x1b[2Ja"), None);
+        assert_eq!(
+            gcp_zone_and_region("projects/1/zones/eu\x1b]0;x\x07-b"),
+            None
+        );
+        let body = r#"{"compute":{"location":"west\u001beurope","zone":"1"}}"#;
+        assert_eq!(azure_location_and_zone(body), None);
+        let body = r#"{"compute":{"location":"westeurope","zone":"\u009b2J"}}"#;
+        assert_eq!(
+            azure_location_and_zone(body),
+            Some(("westeurope".into(), None))
+        );
+    }
+
+    #[test]
     fn a_server_that_drips_its_answer_is_cut_off_at_the_timeout() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();

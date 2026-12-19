@@ -413,4 +413,35 @@ mod tests {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "{mode:o}");
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_capture_is_made_private_and_emptied() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.jsonl");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        create_private(&path).unwrap();
+        let meta = std::fs::metadata(&path).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(meta.len(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_capture_is_not_written_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        std::fs::write(&target, "keep").unwrap();
+        let link = dir.path().join("capture.jsonl");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(create_private(&link).is_err());
+
+        let hard = dir.path().join("hard.jsonl");
+        std::fs::hard_link(&target, &hard).unwrap();
+        assert!(create_private(&hard).is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+    }
 }
