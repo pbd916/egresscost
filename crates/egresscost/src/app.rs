@@ -128,8 +128,7 @@ pub fn run_record(
     let info = collector.info();
     let host = setup.model.classifier().host();
 
-    let file =
-        std::fs::File::create(output).with_context(|| format!("creating {}", output.display()))?;
+    let file = create_private(output).with_context(|| format!("creating {}", output.display()))?;
     let header = CaptureHeader {
         version: CAPTURE_VERSION,
         tool_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -272,6 +271,17 @@ pub fn run_prices(setup: &Setup) {
         println!("  {:<14} free", "intra-az");
         println!();
     }
+}
+
+/// Creates or truncates a file that only its owner can read, when the file is
+/// new: captures and exports hold every process's destinations and command
+/// line.
+pub(crate) fn create_private(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
 }
 
 #[cfg(test)]
