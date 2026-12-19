@@ -33,5 +33,7 @@ what anyone who holds those capabilities can do anyway.
 - Dependabot every week for the crates, and every month for the actions.
 - Actions pinned to a commit SHA; tools downloaded in CI checked against their
   sha256.
+- CI jobs get a read-only token that no checkout keeps on disk, the test
+  kernels are pulled by digest, and the release build restores no cache.
 - Release binaries built by CI from the commit their tag points at, each with
   its `.sha256`.

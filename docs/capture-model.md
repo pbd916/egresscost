@@ -76,8 +76,9 @@ trace.
 | PID recycled within one poll interval | misattributed | at most one interval of that PID's bytes |
 | Volume tiering ignored | **over**-reports | first-tier rate always; your real rate is lower or equal |
 | Flow map full | under-reports | stated in the warning, to the byte |
+| Over 250,000 flows held | under-reports | stated in the warning, to the byte |
 
-The `(unattributed)` row and the flow map warning show their own size on
+The `(unattributed)` row and the two flow warnings show their own size on
 screen. The others are bounded as stated.
 
 ## What is deliberately not priced

@@ -82,8 +82,9 @@ it is invisible in development, and the surprise comes weeks later.
 - **Bytes are wire bytes,** for every IP protocol: headers, retransmits and
   `sendfile()` included, Ethernet framing excluded.
 - **No byte is lost without a warning.** A byte no process can be tied to is
-  counted in an `(unattributed)` row. If the kernel's flow map fills up, a
-  warning says how many bytes the totals miss.
+  counted in an `(unattributed)` row. If the kernel's flow map fills up, or the
+  tool already holds 250,000 flows, a warning says how many bytes the totals
+  miss.
 - **Prices are list prices, at the first tier,** dated and sourced in
   [`data/pricing/prices.toml`](data/pricing/prices.toml). Tiers depend on a
   fleet-wide total that one host cannot see, so the real cost is never higher.
