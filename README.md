@@ -72,10 +72,10 @@ WHAT                                    BYTES     SHARE     COST
 
 ## Why
 
-`nethogs` and `iftop` show bytes per process, not what they cost. Cost
-Explorer and Kubecost show cost a day late, per account, not per process.
-Egress is the line of the bill people predict worst: it has no quota, it is
-invisible in development, and the surprise comes weeks later.
+`nethogs` shows bytes per process and `iftop` per connection, not what they
+cost. Cost Explorer and Kubecost show cost a day late, per account, not per
+process. Egress is the line of the bill people predict worst: it has no quota,
+it is invisible in development, and the surprise comes weeks later.
 
 ## What the numbers mean
 
@@ -120,11 +120,17 @@ inside:
 ```sh
 gh release download --repo pbd916/egresscost --pattern "*$(uname -m)-unknown-linux-musl.tar.gz*"
 sha256sum -c egresscost-*.sha256
-tar xzf egresscost-*.tar.gz && cd egresscost-*/
-sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep ./egresscost
-./egresscost preflight
-./egresscost
+tar xzf egresscost-*.tar.gz
+sudo groupadd --system egresscost
+sudo usermod -aG egresscost "$USER"     # then log in again
+sudo install -o root -g egresscost -m 0750 egresscost-*/egresscost /usr/local/bin/
+sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep /usr/local/bin/egresscost
+egresscost preflight
 ```
+
+The binary sees every process's traffic, so only root and the `egresscost`
+group may run it. `setcap` comes last: changing the file clears the
+capabilities.
 
 Azure's ranges are not inside, because Microsoft moves its file every week. On
 Azure, build a table from a clone with `cargo xtask fetch-data --azure <file>`
@@ -184,6 +190,9 @@ kernel, no privileges and no cloud account:
 ```sh
 cargo run -p egresscost -- replay docs/example-capture.jsonl
 ```
+
+A capture holds every process's destinations, byte counts and command line,
+and is created readable by its owner only: read it before sharing it.
 
 ## How it works
 

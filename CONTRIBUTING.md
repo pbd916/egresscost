@@ -35,8 +35,9 @@ cargo build --release --features embed-bpf
 ```
 
 Without `embed-bpf`, the binary reads the object from
-`/usr/lib/egresscost/egresscost.bpf.o` or from `--bpf-object`. That is the usual
-development build: `cargo check` and `cargo test` then need no bpf-linker.
+`/usr/lib/egresscost/egresscost.bpf.o`, or from `--bpf-object` unless it runs
+with capabilities. That is the usual development build: `cargo check` and
+`cargo test` then need no bpf-linker.
 
 ## Layout
 
