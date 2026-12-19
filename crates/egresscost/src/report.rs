@@ -292,12 +292,19 @@ fn write_csv_row<W: Write>(
 /// Quotes a field that would otherwise break the row.
 ///
 /// Process names and command lines contain commas and quotes routinely, and a
-/// CSV that breaks on `nginx: worker process` is not a CSV.
+/// CSV that breaks on `nginx: worker process` is not a CSV. A process can also
+/// name itself `=HYPERLINK(...)`, which a spreadsheet would run as a formula,
+/// so a field that starts like one gets a leading quote.
 fn csv_field(value: &str) -> String {
+    let value = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{value}")
+    } else {
+        value.to_owned()
+    };
     if value.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
-        value.to_owned()
+        value
     }
 }
 
