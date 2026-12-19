@@ -85,9 +85,8 @@ jobs:
           sudo apt-get install --no-install-recommends -y \
             ${{ matrix.packages }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-${{ matrix.target }}
+      # No cache: any workflow on main can write one, and a release built from
+      # it would ship what that workflow put there.
 
       # The release binary has LLVM built in. `cargo install` would link against
       # the system LLVM, which is older than the one bpf-linker and nightly use.
