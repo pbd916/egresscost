@@ -58,6 +58,13 @@ pub enum Warning {
     /// The kernel flow map was full, so these packets are missing from the
     /// totals.
     FlowMapFull { packets: u64, bytes: u64 },
+    /// The tool held as many flows as it keeps, so these packets to new
+    /// destinations are in no row, and missing from the totals.
+    FlowLimit {
+        flows: usize,
+        packets: u64,
+        bytes: u64,
+    },
     /// We do not know which cloud or region we are in, so nothing can be priced.
     NoHostIdentity,
     /// Private traffic we cannot place without an AZ map.
