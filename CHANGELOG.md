@@ -8,6 +8,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-19
+
 ### Security
 
 - A binary that runs with capabilities, or that embeds its eBPF object,
