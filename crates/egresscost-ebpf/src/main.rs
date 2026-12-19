@@ -35,7 +35,7 @@
 #![no_main]
 #![allow(clippy::pedantic)]
 
-use aya_ebpf::bindings::{__sk_buff, BPF_ANY, BPF_NOEXIST};
+use aya_ebpf::bindings::{__sk_buff, BPF_ANY};
 use aya_ebpf::helpers::{
     bpf_get_current_cgroup_id, bpf_get_current_comm, bpf_get_current_pid_tgid,
 };
@@ -289,14 +289,11 @@ fn claim(sk: *const core::ffi::c_void) {
     remember_name(tgid);
 }
 
-/// Records a process name once. A process that already has one costs a
-/// lookup per send, not a `bpf_get_current_comm`.
+/// Records the name of the process that sends, and writes the map only when
+/// the name changed. Never keeping the first name seen matters: an entry
+/// outlives its process, and a PID that is reused would otherwise show the
+/// name its previous holder chose.
 fn remember_name(tgid: u32) {
-    // SAFETY: as in `lookup_owner`: a reference into map memory, valid for
-    // this program run and not held beyond the test below.
-    if unsafe { PROC_INFO.get(&tgid) }.is_some() {
-        return;
-    }
     let Ok(comm) = bpf_get_current_comm() else {
         return;
     };
@@ -306,7 +303,32 @@ fn remember_name(tgid: u32) {
         pad: 0,
     };
     info.comm.copy_from_slice(&comm);
-    let _ = PROC_INFO.insert(&tgid, &info, BPF_NOEXIST.into());
+    // SAFETY: as in `lookup_owner`: a reference into map memory, valid for
+    // this program run and not held beyond the comparison.
+    if let Some(known) = unsafe { PROC_INFO.get(&tgid) } {
+        if same_name(&known.comm, &info.comm) {
+            return;
+        }
+    }
+    let _ = PROC_INFO.insert(&tgid, &info, BPF_ANY.into());
+}
+
+/// Compares two names as two words each: an array `==` may become a call to
+/// `memcmp`, which a BPF program cannot make.
+fn same_name(a: &[u8; COMM_LEN], b: &[u8; COMM_LEN]) -> bool {
+    let word = |s: &[u8; COMM_LEN], i: usize| {
+        u64::from_ne_bytes([
+            s[i],
+            s[i + 1],
+            s[i + 2],
+            s[i + 3],
+            s[i + 4],
+            s[i + 5],
+            s[i + 6],
+            s[i + 7],
+        ])
+    };
+    word(a, 0) == word(b, 0) && word(a, 8) == word(b, 8)
 }
 
 // -- Helper shims -----------------------------------------------------------
