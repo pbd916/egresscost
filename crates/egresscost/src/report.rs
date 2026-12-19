@@ -776,4 +776,11 @@ nat_processing = "0.045"
             assert!(!out.is_empty(), "{format:?} rendered nothing");
         }
     }
+
+    #[test]
+    fn control_characters_reach_the_terminal_as_question_marks() {
+        let mut out = Vec::new();
+        writeln!(Printable(&mut out), "evil\x1b[2J\u{9b}31m\tok").unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "evil?[2J?31m\tok\n");
+    }
 }
