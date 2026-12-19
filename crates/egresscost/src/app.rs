@@ -374,4 +374,16 @@ mod tests {
             egresscost_collect::capture::read_capture(std::io::BufReader::new(file)).unwrap();
         assert!(!recorded.is_empty(), "some frames should have been written");
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_capture_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.jsonl");
+        create_private(&path).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+    }
 }
