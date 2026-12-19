@@ -8,6 +8,20 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- A binary that runs with capabilities, or that embeds its eBPF object,
+  refuses `--bpf-object` and ignores `EGRESSCOST_BPF_OBJECT`. Installed with
+  setcap, 0.0.2 let any local user load their own kernel programs with its
+  capabilities, and read or drop every packet. Upgrade.
+- The install instructions let only root and an `egresscost` group run the
+  binary, which sees every process's traffic.
+- The table and CSV reports print control characters as `?`, so a process
+  name or a capture cannot send escape sequences to the terminal.
+- Captures and JSON exports are created readable by their owner only.
+- A metadata request must finish within its timeout: a server sending one
+  byte at a time could hold startup for hours.
+
 ## [0.0.2] - 2026-12-18
 
 ### Added
