@@ -249,8 +249,11 @@ pub fn run(cgroup_path: &Path) -> Preflight {
                 name: "capabilities",
                 outcome: Outcome::Failed {
                     problem: format!("missing {}", missing_capabilities(cap_eff).join(", ")),
-                    remedy: "grant the three capabilities rather than running as root: \
-                         sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep $(which egresscost)"
+                    remedy: "install it for one group rather than running it as root: \
+                         sudo groupadd --system egresscost; \
+                         sudo install -o root -g egresscost -m 0750 egresscost /usr/local/bin/; \
+                         sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep /usr/local/bin/egresscost \
+                         (the README's Install section says why)"
                         .into(),
                 },
             },
