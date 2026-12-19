@@ -105,6 +105,8 @@ jobs:
           sleep 1
           curl -s -o /dev/null https://ip-ranges.amazonaws.com/ip-ranges.json || true
           wait $RECORDER
+          # Created 0600 by root, as any capture is: hand it to the runner.
+          sudo chown "$(id -u)" /tmp/capture.jsonl
           ./target/debug/egresscost replay /tmp/capture.jsonl --report \
             --provider aws --region us-east-1
 
