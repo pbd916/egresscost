@@ -359,6 +359,30 @@ mod tests {
         assert_eq!(azure_location_and_zone(r#"{"compute":{}}"#), None);
     }
 
+    #[test]
+    fn a_server_that_drips_its_answer_is_cut_off_at_the_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // A byte well inside each read timeout, for five times the deadline.
+            for _ in 0..20 {
+                if stream.write_all(b"H").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let started = std::time::Instant::now();
+        assert!(http_get(addr, "GET", "/az", &[], Duration::from_millis(200)).is_err());
+        assert!(
+            started.elapsed() < Duration::from_millis(700),
+            "{:?}",
+            started.elapsed()
+        );
+        server.join().unwrap();
+    }
+
     /// Serves one canned response and reports the request it received.
     fn serve_once(response: &'static str) -> (SocketAddr, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
