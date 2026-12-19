@@ -141,15 +141,16 @@ impl Default for ProcInfo {
 }
 
 impl ProcInfo {
-    /// The process name, stopping at the first NUL. Invalid UTF-8 yields
-    /// `None` rather than a replacement-character soup that looks like a name.
+    /// The process name, stopping at the first NUL. Bytes, not text: a process
+    /// can name itself with bytes that are not UTF-8, and a name that the
+    /// reader cannot decode must not hide the process.
     #[must_use]
-    pub fn comm_str(&self) -> Option<&str> {
+    pub fn comm_bytes(&self) -> &[u8] {
         let end = match self.comm.iter().position(|&b| b == 0) {
             Some(i) => i,
             None => COMM_LEN,
         };
-        core::str::from_utf8(&self.comm[..end]).ok()
+        &self.comm[..end]
     }
 }
 
@@ -224,7 +225,7 @@ mod tests {
     fn reads_a_process_name_up_to_the_nul() {
         let mut info = ProcInfo::default();
         info.comm[..5].copy_from_slice(b"nginx");
-        assert_eq!(info.comm_str(), Some("nginx"));
+        assert_eq!(info.comm_bytes(), b"nginx");
     }
 
     #[test]
@@ -233,14 +234,14 @@ mod tests {
             comm: *b"0123456789abcdef",
             ..Default::default()
         };
-        assert_eq!(info.comm_str(), Some("0123456789abcdef"));
+        assert_eq!(info.comm_bytes(), b"0123456789abcdef");
     }
 
     #[test]
-    fn a_process_name_that_is_not_utf8_is_reported_as_absent() {
+    fn a_process_name_that_is_not_utf8_is_kept() {
         let mut info = ProcInfo::default();
         info.comm[0] = 0xff;
-        assert_eq!(info.comm_str(), None);
+        assert_eq!(info.comm_bytes(), [0xff]);
     }
 
     #[test]
