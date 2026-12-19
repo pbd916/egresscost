@@ -106,6 +106,14 @@ impl EbpfCollector {
                 .load()
                 .map_err(|e| LoadError::Verifier(REQUIRED_PROGRAM, with_causes(&e)))?;
 
+            if !attach_point_allowed(&config.cgroup_path, runs_privileged()) {
+                return Err(LoadError::Cgroup(
+                    config.cgroup_path.display().to_string(),
+                    "this binary runs with capabilities, so it attaches only at the root of \
+                     the cgroup v2 mount"
+                        .to_owned(),
+                ));
+            }
             let cgroup = std::fs::File::open(&config.cgroup_path).map_err(|e| {
                 LoadError::Cgroup(config.cgroup_path.display().to_string(), e.to_string())
             })?;
@@ -437,6 +445,26 @@ fn object_path(
         return Err(format!("--bpf-object {} is refused: {why}", path.display()));
     }
     Ok((!embedded).then(|| PathBuf::from(DEFAULT_OBJECT)))
+}
+
+/// Whether the program may attach at `cgroup`. A binary that runs with
+/// capabilities its caller lacks attaches only at the root of a mount: below
+/// it, the always-allow program would replace an egress filter that an
+/// ancestor attached with override allowed, for that subtree.
+fn attach_point_allowed(cgroup: &Path, privileged: bool) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+
+    if !privileged {
+        return true;
+    }
+    // The root of a mount is on another device than its parent, or is `/`.
+    match (
+        std::fs::metadata(cgroup),
+        std::fs::metadata(cgroup.join("..")),
+    ) {
+        (Ok(dir), Ok(parent)) => dir.dev() != parent.dev() || dir.ino() == parent.ino(),
+        _ => false,
+    }
 }
 
 /// Whether the kernel ran this binary with more privilege than its caller has,
