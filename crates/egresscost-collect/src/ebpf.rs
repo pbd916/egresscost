@@ -262,7 +262,8 @@ impl EbpfCollector {
                 meta.comm = kernel_names
                     .as_ref()
                     .and_then(|names| names.get(&key.tgid, 0).ok())
-                    .and_then(|info| info.comm_str().map(str::to_owned));
+                    .map(|info| String::from_utf8_lossy(info.comm_bytes()).into_owned())
+                    .filter(|name| !name.is_empty());
             }
             out.push((key, meta));
         }

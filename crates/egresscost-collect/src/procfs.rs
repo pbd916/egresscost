@@ -35,8 +35,8 @@ impl Identities {
     /// The identity of the process that holds `tgid` now. One that has exited
     /// keeps the identity it was last seen with, or gets a start time of zero.
     pub fn identify(&mut self, tgid: u32) -> ProcKey {
-        let stat = std::fs::read_to_string(self.proc_root.join(tgid.to_string()).join("stat"));
-        let Some(ticks) = stat.ok().as_deref().and_then(parse_start_time) else {
+        let stat = read_stat(&self.proc_root.join(tgid.to_string()));
+        let Some(ticks) = stat.as_deref().and_then(parse_start_time) else {
             return self.last_seen.get(&tgid).copied().unwrap_or(ProcKey {
                 tgid,
                 start_time_ns: 0,
@@ -146,6 +146,15 @@ pub fn parse_container_id(cgroup: &str) -> Option<String> {
     None
 }
 
+/// Reads `/proc/<pid>/stat`. Decoded with replacement characters: a process
+/// can put bytes that are not UTF-8 in its name, and a strict decode would
+/// drop its command line and container along with the name.
+fn read_stat(dir: &Path) -> Option<String> {
+    std::fs::read(dir.join("stat"))
+        .ok()
+        .map(|raw| String::from_utf8_lossy(&raw).into_owned())
+}
+
 /// Reads everything we can learn about one process.
 ///
 /// Returns `None` when the process has gone, which is routine rather than
@@ -154,7 +163,7 @@ pub fn parse_container_id(cgroup: &str) -> Option<String> {
 #[must_use]
 pub fn read_process(proc_root: &Path, tgid: u32, max_cmdline: usize) -> Option<ProcessMeta> {
     let dir = proc_root.join(tgid.to_string());
-    let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
+    let stat = read_stat(&dir)?;
 
     let comm = parse_comm(&stat).map(str::to_owned);
     let cmdline = std::fs::read(dir.join("cmdline"))
