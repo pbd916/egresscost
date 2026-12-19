@@ -118,10 +118,28 @@ pub fn http_get(
     stream.write_all(request.as_bytes())?;
     stream.flush()?;
 
+    // Bounded in size and in time: a metadata document is kilobytes, and a
+    // hostile or broken server could otherwise exhaust memory, or send a byte
+    // just inside each read timeout and hold startup for hours.
+    let deadline = std::time::Instant::now() + timeout;
     let mut raw = Vec::new();
-    // Bounded: a metadata document is kilobytes, and an unbounded read here
-    // would hand a hostile or broken server the ability to exhaust memory.
-    stream.take(64 * 1024).read_to_end(&mut raw)?;
+    let mut chunk = [0u8; 4096];
+    while raw.len() < 64 * 1024 {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the metadata service answered too slowly",
+            ));
+        }
+        stream.set_read_timeout(Some(left))?;
+        let n = stream.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&chunk[..n]);
+    }
+    raw.truncate(64 * 1024);
     let text = String::from_utf8_lossy(&raw).into_owned();
 
     let (head, body) = text
