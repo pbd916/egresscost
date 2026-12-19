@@ -345,6 +345,15 @@ pub fn describe_warning(warning: &Warning) -> String {
              the totals are low by that much",
             format::bytes(*bytes)
         ),
+        Warning::FlowLimit {
+            flows,
+            packets,
+            bytes,
+        } => format!(
+            "{} in {packets} packets went to new destinations after {flows} flows \
+             were held, and were not counted; the totals are low by that much",
+            format::bytes(*bytes)
+        ),
         Warning::NoHostIdentity => {
             "this host's cloud and region are unknown, so nothing is priced; \
              pass --provider and --region"

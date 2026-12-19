@@ -1,5 +1,6 @@
 //! Accumulating flow deltas into a priced tree.
 
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use egresscost_abi::ProcKey;
@@ -15,10 +16,13 @@ use crate::snapshot::{Dimension, Node, Snapshot, SnapshotContext, Totals, Warnin
 /// Byte totals are kept as integers and priced only when a snapshot is taken.
 /// Costing each delta as it arrives would round every time; costing the total
 /// rounds once.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Aggregator {
     flows: HashMap<FlowId, FlowTotals>,
     processes: HashMap<ProcKey, ProcessMeta>,
+    flow_limit: usize,
+    /// What new flows carried once `flow_limit` was reached.
+    over_limit: FlowTotals,
     stats: KernelStats,
     /// Kernel counters are cumulative since the programs loaded, so a reset
     /// records where they stood and everything after is measured from there.
@@ -40,15 +44,45 @@ struct Priced<'a> {
     dest: Option<Destination<'a>>,
 }
 
+/// Flows kept in memory, some tens of megabytes of them. A process that sends
+/// to a new address on every packet would otherwise grow the tool without end.
+pub const MAX_FLOWS: usize = 250_000;
+/// Processes kept in memory, for the same reason.
+pub const MAX_PROCESSES: usize = 65_536;
+
+impl Default for Aggregator {
+    fn default() -> Self {
+        Self::with_flow_limit(MAX_FLOWS)
+    }
+}
+
 impl Aggregator {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Adds bytes observed for one flow.
+    #[must_use]
+    pub fn with_flow_limit(flow_limit: usize) -> Self {
+        Self {
+            flows: HashMap::new(),
+            processes: HashMap::new(),
+            flow_limit,
+            over_limit: FlowTotals::default(),
+            stats: KernelStats::default(),
+            stats_baseline: KernelStats::default(),
+        }
+    }
+
+    /// Adds bytes observed for one flow. Past the limit a new flow is not
+    /// kept: its bytes are counted apart and reported as a warning.
     pub fn ingest(&mut self, delta: FlowDelta) {
-        let entry = self.flows.entry(delta.id).or_default();
+        let full = self.flows.len() >= self.flow_limit;
+        let entry = match self.flows.entry(delta.id) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(_) if full => &mut self.over_limit,
+            Entry::Vacant(entry) => entry.insert(FlowTotals::default()),
+        };
         entry.bytes = entry.bytes.saturating_add(delta.bytes);
         entry.packets = entry.packets.saturating_add(delta.packets);
     }
@@ -57,6 +91,9 @@ impl Aggregator {
     /// them become `?`: a process names itself, and a newline or an escape
     /// sequence would forge rows in a report or act on the terminal.
     pub fn record_process(&mut self, key: ProcKey, meta: ProcessMeta) {
+        if self.processes.len() >= MAX_PROCESSES && !self.processes.contains_key(&key) {
+            return;
+        }
         let meta = ProcessMeta {
             comm: meta.comm.map(printable),
             cmdline: meta.cmdline.map(printable),
@@ -92,6 +129,7 @@ impl Aggregator {
     /// effect of a change without restarting.
     pub fn reset(&mut self) {
         self.flows.clear();
+        self.over_limit = FlowTotals::default();
         self.stats_baseline = self.stats;
     }
 
@@ -170,6 +208,14 @@ impl Aggregator {
             warnings.push(Warning::FlowMapFull {
                 packets: stats.flow_map_full,
                 bytes: stats.flow_map_full_bytes,
+            });
+        }
+
+        if self.over_limit.packets > 0 {
+            warnings.push(Warning::FlowLimit {
+                flows: self.flow_limit,
+                packets: self.over_limit.packets,
+                bytes: self.over_limit.bytes,
             });
         }
 
