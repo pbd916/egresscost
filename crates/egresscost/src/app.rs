@@ -273,15 +273,42 @@ pub fn run_prices(setup: &Setup) {
     }
 }
 
-/// Creates or truncates a file that only its owner can read, when the file is
-/// new: captures and exports hold every process's destinations and command
-/// line.
+/// Creates or empties a file that only its owner can read: captures and
+/// exports hold every process's destinations and command line.
+///
+/// Another user who can write to the directory could have put a file or a
+/// link there first, to read what is written or to have a run with sudo
+/// overwrite another file. So a link is refused, and so is a file that
+/// belongs to someone else or has other names; an existing file is made
+/// private before it is emptied.
+#[cfg(unix)]
 pub(crate) fn create_private(path: &std::path::Path) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
+
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        // A FIFO put in its place would otherwise block the open for good.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let owner = unsafe { libc::geteuid() };
+    if !meta.is_file() || meta.uid() != owner || meta.nlink() != 1 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "refusing to write: the file is not a plain file of this user's",
+        ));
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    file.set_len(0)?;
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn create_private(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::create(path)
 }
 
 #[cfg(test)]
