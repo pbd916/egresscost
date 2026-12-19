@@ -405,29 +405,63 @@ pub fn embedded_object() -> Option<&'static [u8]> {
     }
 }
 
-/// Where the object is looked for when it is not embedded.
-#[must_use]
-pub fn default_object_path() -> PathBuf {
-    std::env::var_os("EGRESSCOST_BPF_OBJECT").map_or_else(
-        || PathBuf::from("/usr/lib/egresscost/egresscost.bpf.o"),
-        PathBuf::from,
-    )
+/// Where the object is looked for when it is not embedded and the caller names
+/// none.
+const DEFAULT_OBJECT: &str = "/usr/lib/egresscost/egresscost.bpf.o";
+
+/// Picks the object file to load: `None` for the embedded one.
+///
+/// A binary that embeds its object, or that runs with capabilities its caller
+/// lacks (installed with setcap), never loads a file the caller names. That
+/// would lend the capabilities to any program the caller wrote: reading every
+/// packet's payload, or dropping it.
+fn object_path(
+    explicit: Option<&Path>,
+    from_env: Option<PathBuf>,
+    embedded: bool,
+    privileged: bool,
+) -> Result<Option<PathBuf>, String> {
+    if !embedded && !privileged {
+        return Ok(Some(explicit.map_or_else(
+            || from_env.unwrap_or_else(|| PathBuf::from(DEFAULT_OBJECT)),
+            Path::to_path_buf,
+        )));
+    }
+    if let Some(path) = explicit {
+        let why = if embedded {
+            "this binary embeds its eBPF object".to_owned()
+        } else {
+            format!("this binary runs with capabilities, so it loads only {DEFAULT_OBJECT}")
+        };
+        return Err(format!("--bpf-object {} is refused: {why}", path.display()));
+    }
+    Ok((!embedded).then(|| PathBuf::from(DEFAULT_OBJECT)))
+}
+
+/// Whether the kernel ran this binary with more privilege than its caller has,
+/// as it does for file capabilities.
+fn runs_privileged() -> bool {
+    // SAFETY: getauxval only reads the auxiliary vector the kernel gave the
+    // process; it has no preconditions.
+    unsafe { libc::getauxval(libc::AT_SECURE) != 0 }
 }
 
 /// Reads the object from wherever it is, explaining what to do if it is absent.
 ///
 /// # Errors
-/// Returns a message naming the path tried and how to produce the object.
+/// Returns a message naming the path tried and how to produce the object, or
+/// why the path the caller named is refused.
 pub fn load_object(explicit: Option<&Path>) -> Result<std::borrow::Cow<'static, [u8]>, String> {
-    if let Some(path) = explicit {
-        return std::fs::read(path)
-            .map(std::borrow::Cow::Owned)
-            .map_err(|e| format!("could not read {}: {e}", path.display()));
-    }
-    if let Some(bytes) = embedded_object() {
-        return Ok(std::borrow::Cow::Borrowed(bytes));
-    }
-    let path = default_object_path();
+    let embedded = embedded_object();
+    let path = object_path(
+        explicit,
+        std::env::var_os("EGRESSCOST_BPF_OBJECT").map(PathBuf::from),
+        embedded.is_some(),
+        runs_privileged(),
+    )?;
+    let Some(path) = path else {
+        return Ok(std::borrow::Cow::Borrowed(embedded.unwrap_or_default()));
+    };
     std::fs::read(&path)
         .map(std::borrow::Cow::Owned)
         .map_err(|e| {
