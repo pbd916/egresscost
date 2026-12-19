@@ -36,10 +36,54 @@ pub fn write<W: Write>(
     context: &Context,
     format: ReportFormat,
 ) -> std::io::Result<()> {
+    // JSON escapes control characters itself; the table and CSV print
+    // process names, captures and metadata answers as they came.
     match format {
-        ReportFormat::Table => write_table(out, snapshot, model, context),
+        ReportFormat::Table => write_table(&mut Printable(out), snapshot, model, context),
         ReportFormat::Json => write_json(out, snapshot, model, context),
-        ReportFormat::Csv => write_csv(out, snapshot),
+        ReportFormat::Csv => write_csv(&mut Printable(out), snapshot),
+    }
+}
+
+/// Replaces control characters, but line ends and tabs, with `?`. A process
+/// can name itself with escape sequences, which a terminal would act on: hide
+/// rows, rewrite them, or change the window title.
+struct Printable<W>(W);
+
+impl<W: Write> Write for Printable<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.write_all(&printable(buf))?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+fn printable(buf: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let unsafe_char = |c: char| c.is_control() && c != '\n' && c != '\t';
+    match std::str::from_utf8(buf) {
+        Ok(s) if !s.contains(unsafe_char) => std::borrow::Cow::Borrowed(buf),
+        Ok(s) => std::borrow::Cow::Owned(
+            s.chars()
+                .map(|c| if unsafe_char(c) { '?' } else { c })
+                .collect::<String>()
+                .into_bytes(),
+        ),
+        // Never split by `write!`, but stay safe: C0 bytes and DEL never occur
+        // inside a UTF-8 sequence.
+        Err(_) => std::borrow::Cow::Owned(
+            buf.iter()
+                .map(|&b| {
+                    if (b < 0x20 && b != b'\n' && b != b'\t') || b == 0x7f {
+                        b'?'
+                    } else {
+                        b
+                    }
+                })
+                .collect(),
+        ),
     }
 }
 
