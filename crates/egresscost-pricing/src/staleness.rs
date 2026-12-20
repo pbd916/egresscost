@@ -26,10 +26,23 @@ pub fn parse_civil_date(date: &str) -> Option<i64> {
     let year: i64 = parts.next()?.parse().ok()?;
     let month: u32 = parts.next()?.parse().ok()?;
     let day: u32 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if parts.next().is_some()
+        || !(1..=12).contains(&month)
+        || day == 0
+        || day > days_in_month(year, month)
+    {
         return None;
     }
     Some(days_from_civil(year, month, day))
+}
+
+const fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        4 | 6 | 9 | 11 => 30,
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        _ => 31,
+    }
 }
 
 /// Howard Hinnant's `days_from_civil`, so the one date calculation this tool
@@ -105,9 +118,13 @@ mod tests {
             "2026-08-27-01",
             "yesterday",
             "2026-1x-01",
+            "2026-02-29",
+            "2026-02-31",
+            "2026-04-31",
         ] {
             assert!(parse_civil_date(bad).is_none(), "{bad:?} should not parse");
             assert!(age_in_days(bad).is_none(), "{bad:?} should not parse");
         }
+        assert!(parse_civil_date("2024-02-29").is_some());
     }
 }
