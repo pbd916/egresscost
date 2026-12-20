@@ -12,6 +12,15 @@ use egresscost_pricing::{Confidence, CostModel, PathClass};
 use crate::cli::ReportFormat;
 use crate::format;
 
+/// Days after which a rate table is flagged as stale in the interface.
+pub const STALE_RATE_DAYS: i64 = 90;
+
+/// Returns the age in days when a rate table is older than [`STALE_RATE_DAYS`].
+#[must_use]
+pub fn stale_rate_days(retrieved: &str) -> Option<i64> {
+    egresscost_pricing::age_in_days(retrieved).filter(|&days| days > STALE_RATE_DAYS)
+}
+
 /// What the header says that the cost model does not already know.
 ///
 /// Deliberately does not repeat the host identity, the rate-table date, or
@@ -113,9 +122,13 @@ fn write_table<W: Write>(
         },
         format::duration(snapshot.elapsed)
     )?;
+    let stale = match stale_rate_days(&model.table().meta().retrieved) {
+        Some(days) => format!(" (stale: {days} days old)"),
+        None => String::new(),
+    };
     writeln!(
         out,
-        "  rates retrieved {}, {} cloud prefixes loaded, NAT {} ({})",
+        "  rates retrieved {}{stale}, {} cloud prefixes loaded, NAT {} ({})",
         model.table().meta().retrieved,
         context.range_prefixes,
         if model.egress_via_nat() { "on" } else { "off" },
@@ -131,7 +144,7 @@ fn write_table<W: Write>(
         snapshot.totals.cost,
         snapshot.totals.nat_cost,
         snapshot.total_cost(),
-        projected(snapshot)
+        snapshot.projected_monthly_cost()
     )?;
     writeln!(out)?;
 
@@ -201,6 +214,7 @@ fn write_json<W: Write>(
         },
         "pricing": {
             "retrieved": model.table().meta().retrieved,
+            "age_days": egresscost_pricing::age_in_days(&model.table().meta().retrieved),
             "range_prefixes": context.range_prefixes,
             "egress_via_nat": model.egress_via_nat(),
             "nat_reason": context.nat_reason,
@@ -306,21 +320,6 @@ fn csv_field(value: &str) -> String {
     } else {
         value
     }
-}
-
-fn projected(snapshot: &Snapshot) -> String {
-    let total = Node {
-        label: String::new(),
-        detail: None,
-        bytes: snapshot.totals.bytes,
-        packets: snapshot.totals.packets,
-        cost: snapshot.totals.cost,
-        nat_cost: snapshot.totals.nat_cost,
-        confidence: Confidence::Priced,
-        class: None,
-        children: Vec::new(),
-    };
-    total.projected_monthly_cost(snapshot.elapsed).to_string()
 }
 
 /// Where the host is, or why nothing can be priced.

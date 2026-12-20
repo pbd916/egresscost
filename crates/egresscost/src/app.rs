@@ -149,15 +149,21 @@ pub fn run_record(
     );
 
     while !should_stop() {
-        if let Some(limit) = duration {
-            if started.elapsed() >= limit {
-                break;
+        let sleep_for = match duration {
+            Some(limit) => {
+                let remaining = limit.saturating_sub(started.elapsed());
+                if remaining.is_zero() {
+                    break;
+                }
+                interval.min(remaining)
             }
-        }
-        std::thread::sleep(interval);
+            None => interval,
+        };
+        std::thread::sleep(sleep_for);
         let poll = collector.poll().context("reading from the collector")?;
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         writer.frame(&CaptureFrame::from_poll(elapsed_ms, &poll))?;
+        writer.flush()?;
         frames += 1;
     }
 
@@ -202,7 +208,13 @@ pub fn run_prices(setup: &Setup) {
     let table = setup.model.table();
     let gib: u64 = 1 << 30;
 
-    println!("rates retrieved {}", table.meta().retrieved);
+    match report::stale_rate_days(&table.meta().retrieved) {
+        Some(days) => println!(
+            "rates retrieved {} (stale: {days} days old)",
+            table.meta().retrieved
+        ),
+        None => println!("rates retrieved {}", table.meta().retrieved),
+    }
     println!("currency        {}", table.meta().currency);
     println!(
         "host            {}",
