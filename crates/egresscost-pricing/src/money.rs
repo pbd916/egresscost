@@ -103,10 +103,16 @@ impl Money {
         };
         let mut nano = whole.checked_mul(1_000_000_000).ok_or_else(err)?;
         for (i, b) in frac.bytes().take(NANO_DIGITS).enumerate() {
-            nano += i128::from(b - b'0') * 10i128.pow((NANO_DIGITS - 1 - i) as u32);
+            let addend = i128::from(b - b'0') * 10i128.pow((NANO_DIGITS - 1 - i) as u32);
+            nano = nano.checked_add(addend).ok_or_else(err)?;
         }
 
-        Ok(Self(if negative { -nano } else { nano }))
+        let signed = if negative {
+            nano.checked_neg().ok_or_else(err)?
+        } else {
+            nano
+        };
+        Ok(Self(signed))
     }
 }
 
@@ -125,7 +131,7 @@ impl Rate {
     /// repeated small transfers cannot accumulate rounding drift.
     #[must_use]
     pub const fn cost_for_bytes(self, bytes: u64) -> Money {
-        Money(self.nano_usd_per_unit * bytes as i128 / self.unit.bytes() as i128)
+        Money(self.nano_usd_per_unit.saturating_mul(bytes as i128) / self.unit.bytes() as i128)
     }
 }
 
@@ -369,5 +375,17 @@ mod tests {
         let rate = Rate::new(Money::from_micro_usd(90_000), BillingUnit::Gibibyte);
         let cost = rate.cost_for_bytes(1 << 50);
         assert_eq!(cost, Money::from_micro_usd(90_000 * 1024 * 1024));
+    }
+
+    #[test]
+    fn an_amount_beyond_i128_nano_usd_is_refused_rather_than_panicking() {
+        assert!(Money::from_usd_str("170141183460469231731687303715.884105728").is_err());
+    }
+
+    #[test]
+    fn an_extreme_rate_saturates_rather_than_panicking() {
+        let rate = Rate::new(Money::from_nano_usd(i128::MAX), BillingUnit::Gibibyte);
+        let cost = rate.cost_for_bytes(u64::MAX);
+        assert!(cost > Money::ZERO);
     }
 }

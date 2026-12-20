@@ -109,7 +109,11 @@ fn is_private(addr: IpAddr) -> bool {
 fn is_local(addr: IpAddr) -> bool {
     match addr {
         IpAddr::V4(a) => {
-            a.is_loopback() || a.is_link_local() || a.is_unspecified() || a.is_multicast()
+            a.is_loopback()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || a.is_broadcast()
         }
         IpAddr::V6(a) => {
             a.is_loopback()
@@ -252,6 +256,14 @@ mod tests {
         // egress would put a permanent fake cost on every cloud host.
         assert_eq!(
             classifier().classify(ip("169.254.169.254"), None),
+            PathClass::Local
+        );
+    }
+
+    #[test]
+    fn limited_broadcast_is_never_charged() {
+        assert_eq!(
+            classifier().classify(ip("255.255.255.255"), None),
             PathClass::Local
         );
     }
