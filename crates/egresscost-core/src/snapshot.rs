@@ -167,14 +167,7 @@ impl Node {
     /// Cost if this rate continued for thirty days.
     #[must_use]
     pub fn projected_monthly_cost(&self, elapsed: Duration) -> Money {
-        const SECONDS_PER_MONTH: f64 = 30.0 * 24.0 * 3600.0;
-
-        let secs = elapsed.as_secs_f64();
-        if secs <= 0.0 {
-            return Money::ZERO;
-        }
-        let scale = SECONDS_PER_MONTH / secs;
-        Money::from_nano_usd((self.total_cost().as_nano_usd() as f64 * scale) as i128)
+        project_monthly(self.total_cost(), elapsed)
     }
 }
 
@@ -194,4 +187,21 @@ impl Snapshot {
     pub fn total_cost(&self) -> Money {
         self.totals.cost + self.totals.nat_cost
     }
+
+    /// Cost if this rate continued for thirty days.
+    #[must_use]
+    pub fn projected_monthly_cost(&self) -> Money {
+        project_monthly(self.total_cost(), self.elapsed)
+    }
+}
+
+/// Scales an exact cost over `elapsed` to thirty days using integer arithmetic.
+fn project_monthly(cost: Money, elapsed: Duration) -> Money {
+    const NANOS_PER_MONTH: i128 = 30 * 24 * 3_600 * 1_000_000_000;
+
+    let elapsed_ns = i128::try_from(elapsed.as_nanos()).unwrap_or(i128::MAX);
+    if elapsed_ns <= 0 {
+        return Money::ZERO;
+    }
+    Money::from_nano_usd(cost.as_nano_usd().saturating_mul(NANOS_PER_MONTH) / elapsed_ns)
 }
