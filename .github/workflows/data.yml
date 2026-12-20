@@ -55,7 +55,7 @@ jobs:
           cargo build -p egresscost
           ./target/debug/egresscost --provider aws --region us-east-1 prices \
             | tee /tmp/prices.txt
-          grep -qv "no ranges loaded" /tmp/prices.txt
+          ! grep -q "no ranges loaded" /tmp/prices.txt
 
   rates:
     name: Rate table age

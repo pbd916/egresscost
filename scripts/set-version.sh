@@ -3,8 +3,8 @@
 #
 #   ./scripts/set-version.sh 0.2.0
 #
-# Does not tag and does not commit: releases are cut by pushing a tag, and
-# doing both from one script makes it too easy to tag the wrong tree.
+# Does not commit: releases are published automatically once a pull request
+# bumping the version and CHANGELOG.md is merged into main.
 
 set -euo pipefail
 
@@ -19,16 +19,18 @@ fi
 current=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 echo "$current -> $version"
 
-# Only the [workspace.package] entry; every crate inherits from it.
+# Update [workspace.package] and internal workspace dependencies.
 perl -0pi -e "s/^version = \"[^\"]+\"/version = \"$version\"/m" Cargo.toml
+perl -pi -e "s/^egresscost-[a-z]+ = \{ path = \"[^\"]+\", version = \K\"[^\"]+\"/\"$version\"/" Cargo.toml
 
 # The eBPF crate is its own workspace and cannot inherit.
 perl -0pi -e "s/^version = \"[^\"]+\"/version = \"$version\"/m" crates/egresscost-ebpf/Cargo.toml
 
-cargo metadata --format-version 1 >/dev/null   # refreshes Cargo.lock
+cargo metadata --format-version 1 >/dev/null
+cargo metadata --manifest-path crates/egresscost-ebpf/Cargo.toml --format-version 1 >/dev/null
 
 echo
 echo "Updated. Now:"
-echo "  1. move the CHANGELOG's [Unreleased] section under [$version]"
-echo "  2. commit"
-echo "  3. git tag -a v$version -m 'v$version' && git push --tags"
+echo "  1. move the CHANGELOG's [Unreleased] section under [$version] - YYYY-MM-DD"
+echo "  2. commit on a branch and open a pull request"
+echo "  3. merging to main publishes v$version automatically"
