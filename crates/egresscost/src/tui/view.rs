@@ -165,7 +165,13 @@ fn render_rows(frame: &mut Frame<'_>, area: Rect, snapshot: &Snapshot, ui: &UiSt
         .skip(first)
         .take(height)
         .map(|(index, row)| {
-            build_table_row(row, index == ui.selected(), name_col, total_bytes, total_cost)
+            build_table_row(
+                row,
+                index == ui.selected(),
+                name_col,
+                total_bytes,
+                total_cost,
+            )
         })
         .collect();
 
