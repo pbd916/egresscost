@@ -23,6 +23,7 @@ const OWNERSHIP_PROBES: &[(&str, &str)] = &[
     ("tcp_sendmsg", "tcp_sendmsg"),
     ("tcp_sendmsg_locked", "tcp_sendmsg_locked"),
     ("udp_sendmsg", "udp_sendmsg"),
+    ("udpv6_sendmsg", "udpv6_sendmsg"),
     ("tcp_sendpage", "tcp_sendpage"),
 ];
 

@@ -18,7 +18,7 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
@@ -341,4 +341,41 @@ fn the_collector_describes_itself_as_exact() {
     assert_eq!(info.kind, "ebpf");
     assert!(info.exact_bytes, "the eBPF backend counts wire bytes");
     assert!(info.detail.contains("kernel"), "{}", info.detail);
+}
+
+#[test]
+#[ignore = "needs Linux, a compiled eBPF object, and CAP_BPF"]
+fn ipv6_udp_egress_is_attributed_to_this_process() {
+    let Ok(receiver) = UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)) else {
+        // Minimal test kernels built without IPv6 loopback skip this check.
+        return;
+    };
+    let port = receiver.local_addr().expect("local addr").port();
+    let sender = UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).expect("bind sender");
+
+    let mut collector = collector();
+    let me = std::process::id();
+    let _ = collector.poll().expect("initial drain");
+
+    let payload = [0x5au8; 1024];
+    for _ in 0..32 {
+        sender
+            .send_to(&payload, (Ipv6Addr::LOCALHOST, port))
+            .expect("send_to");
+    }
+
+    let expected = IpAddr::V6(Ipv6Addr::LOCALHOST);
+    let counted = |seen: &[egresscost_core::FlowDelta]| -> u64 {
+        seen.iter()
+            .filter(|d| d.id.proc.tgid == me && d.id.dest == expected)
+            .map(|d| d.bytes)
+            .sum()
+    };
+    let deltas = poll_until(&mut collector, Duration::from_secs(5), |seen| {
+        counted(seen) >= 32 * 1024
+    });
+    assert!(
+        counted(&deltas) >= 32 * 1024,
+        "IPv6 UDP egress was not attributed to pid {me}: {deltas:?}"
+    );
 }
