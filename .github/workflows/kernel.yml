@@ -92,16 +92,20 @@ jobs:
           cargo build -p egresscost
           sudo ./target/debug/egresscost preflight
 
-      # The variables are passed by hand: `sudo -E` drops them on this runner.
-      # The tests that prove the two halves of the datapath agree: exact wire
-      # bytes from the skb hook, correct process from the ownership probes.
+      # Build unprivileged and run only the compiled test binary under sudo:
+      # running `cargo test` as root leaves root-owned lock files in target/
+      # that rust-cache cannot tar. The variable is passed by hand because
+      # `sudo -E` drops it on this runner.
       - name: Kernel integration tests
         env:
           EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
         run: |
-          cargo test -p egresscost-collect --test kernel --no-run
-          sudo env "PATH=$PATH" "EGRESSCOST_BPF_OBJECT=$EGRESSCOST_BPF_OBJECT" cargo test -p egresscost-collect --test kernel \
-            -- --ignored --test-threads=1 --nocapture
+          test_bin=$(cargo test -p egresscost-collect --test kernel --no-run --message-format=json \
+            | jq -r 'select(.executable != null and (.target.name == "kernel")) | .executable' \
+            | tail -1)
+          test -x "$test_bin"
+          sudo env "EGRESSCOST_BPF_OBJECT=$EGRESSCOST_BPF_OBJECT" "$test_bin" \
+            --ignored --test-threads=1 --nocapture
 
       - name: Record and replay a real capture
         env:
