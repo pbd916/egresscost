@@ -1,5 +1,5 @@
 ---
-name: ci
+name: CI
 
 on:
   push:
@@ -23,7 +23,7 @@ env:
 
 jobs:
   format:
-    name: format
+    name: Format
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,12 +31,12 @@ jobs:
           persist-credentials: false
       - run: rustup component add rustfmt
       - run: cargo fmt --all --check
-      - name: check the eBPF crate too
+      - name: Check the eBPF crate too
         # It is its own workspace, so the command above does not reach it.
         run: cargo fmt --manifest-path crates/egresscost-ebpf/Cargo.toml --check
 
   lint:
-    name: clippy
+    name: Clippy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,11 +44,11 @@ jobs:
           persist-credentials: false
       - run: rustup component add clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: clippy, warnings are errors
+      - name: Clippy, warnings are errors
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   test:
-    name: test / ${{ matrix.os }}
+    name: Test / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -65,11 +65,11 @@ jobs:
         with:
           key: ${{ matrix.os }}
       - run: cargo test --workspace --all-features
-      - name: the shipped rate table must be usable
+      - name: The shipped rate table must be usable
         run: cargo run --quiet -p egresscost -- --provider aws --region us-east-1 prices
 
   cross-compile:
-    name: cross-compile / ${{ matrix.target }}
+    name: Cross-compile / ${{ matrix.target }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -91,13 +91,13 @@ jobs:
       - run: cargo check --workspace --all-targets --target ${{ matrix.target }}
 
   ebpf-check:
-    name: ebpf type-check
+    name: eBPF type-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: nightly with rust-src
+      - name: Nightly with rust-src
         run: rustup toolchain install nightly --component rust-src --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -105,7 +105,7 @@ jobs:
       # Type-checking the kernel programs needs no bpf-linker, so this runs on
       # every pull request. Actually linking and loading them is the kernel
       # workflow's job.
-      - name: check the programs for the BPF target
+      - name: Check the programs for the BPF target
         run: |
           cargo +nightly check \
             --manifest-path crates/egresscost-ebpf/Cargo.toml \
@@ -113,13 +113,13 @@ jobs:
             -Zbuild-std=core
 
   msrv:
-    name: msrv
+    name: MSRV
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: read the declared minimum from Cargo.toml
+      - name: Read the declared minimum from Cargo.toml
         id: msrv
         run: |
           version=$(grep -m1 '^rust-version' Cargo.toml | cut -d'"' -f2)
@@ -132,7 +132,7 @@ jobs:
       - run: cargo +${{ steps.msrv.outputs.version }} check --workspace --all-targets
 
   supply-chain:
-    name: licences and advisories
+    name: Licences and advisories
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,7 +143,7 @@ jobs:
           command: check all
 
   coverage:
-    name: coverage
+    name: Coverage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,7 +157,7 @@ jobs:
         with:
           key: coverage
       - run: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
-      - name: summarise
+      - name: Summarise
         run: cargo llvm-cov report --summary-only
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -165,7 +165,7 @@ jobs:
           path: lcov.info
 
   docs:
-    name: docs
+    name: Docs
     runs-on: ubuntu-latest
     env:
       # A broken intra-doc link is a broken explanation.
@@ -180,25 +180,25 @@ jobs:
       - run: cargo doc --workspace --no-deps --all-features
 
   scripts:
-    name: shell scripts
+    name: Shell scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: shellcheck
+      - name: ShellCheck
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y shellcheck
           shellcheck scripts/*.sh
-      - name: every script is executable
+      - name: Every script is executable
         run: |
           for f in scripts/*.sh; do
             test -x "$f" || { echo "$f is not executable"; exit 1; }
           done
 
   bench:
-    name: benchmarks build and run
+    name: Benchmarks build and run
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -213,7 +213,7 @@ jobs:
       - run: cargo bench -p egresscost --bench pipeline
 
   prose:
-    name: spelling
+    name: Spelling
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -229,7 +229,7 @@ jobs:
       - run: typos
 
   rates:
-    name: rate table freshness
+    name: Rate table freshness
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

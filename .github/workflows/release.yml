@@ -1,5 +1,5 @@
 ---
-name: release
+name: Release
 
 # Merging a version bump releases it. When the version in Cargo.toml has no tag
 # yet, this builds it, tags the commit and publishes the release, with the
@@ -24,7 +24,7 @@ env:
 
 jobs:
   version:
-    name: version
+    name: Version
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: is this version released yet
+      - name: Is this version released yet
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,12 +74,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: toolchains
+      - name: Toolchains
         run: |
           rustup target add ${{ matrix.target }}
           rustup toolchain install nightly --component rust-src --profile minimal
 
-      - name: build dependencies
+      - name: Build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
@@ -101,13 +101,13 @@ jobs:
       # A released binary must be self-contained: the kernel programs and the
       # cloud IP ranges are both compiled in, so there is nothing to install
       # alongside it and nothing to fetch at run time.
-      - name: build the eBPF object
+      - name: Build the eBPF object
         run: cargo xtask build-ebpf --release
 
-      - name: fetch and compile the cloud IP ranges
+      - name: Fetch and compile the cloud IP ranges
         run: cargo xtask fetch-data --allow-missing-azure
 
-      - name: build
+      - name: Build
         env:
           EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
@@ -117,14 +117,14 @@ jobs:
             --features embed-bpf \
             --target ${{ matrix.target }}
 
-      - name: the binary is the version being released
+      - name: The binary is the version being released
         # Only the native architecture runs here.
         if: matrix.target == 'x86_64-unknown-linux-musl'
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: test "$(./target/x86_64-unknown-linux-musl/release/egresscost --version)" = "egresscost $VERSION"
 
-      - name: package
+      - name: Package
         env:
           TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.version.outputs.version }}
@@ -144,7 +144,7 @@ jobs:
             dist/*.sha256
 
   publish:
-    name: publish
+    name: Publish
     needs: [version, build]
     if: github.event_name == 'push' && needs.version.outputs.new == 'true'
     runs-on: ubuntu-latest
@@ -161,7 +161,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: notes from the changelog
+      - name: Notes from the changelog
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
