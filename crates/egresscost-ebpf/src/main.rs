@@ -238,6 +238,11 @@ pub fn udp_sendmsg(ctx: FEntryContext) -> u32 {
     claim_socket(&ctx)
 }
 
+#[fentry(function = "udpv6_sendmsg")]
+pub fn udpv6_sendmsg(ctx: FEntryContext) -> u32 {
+    claim_socket(&ctx)
+}
+
 /// `sendfile` does not reach `tcp_sendmsg`, and file serving is exactly the
 /// egress-heavy workload this tool exists for. Both of the functions it does
 /// reach are probed, because which one applies depends on the kernel: 6.5
