@@ -1,12 +1,12 @@
 //! Accumulating flow deltas into a priced tree.
 
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 
 use egresscost_abi::ProcKey;
-
-use egresscost_netmap::Destination;
-use egresscost_pricing::{Confidence, CostModel, FlowCost, Money};
+use egresscost_netmap::{Destination, Provider};
+use egresscost_pricing::{Confidence, CostModel, FlowCost, Money, PathClass};
 
 use crate::flow::{FlowDelta, FlowId, KernelStats, ProcessMeta};
 use crate::snapshot::{Dimension, Node, Snapshot, SnapshotContext, Totals, Warning};
@@ -21,6 +21,7 @@ pub struct Aggregator {
     flows: HashMap<FlowId, FlowTotals>,
     processes: HashMap<ProcKey, ProcessMeta>,
     flow_limit: usize,
+    process_limit: usize,
     /// What new flows carried once `flow_limit` was reached.
     over_limit: FlowTotals,
     stats: KernelStats,
@@ -64,10 +65,15 @@ impl Aggregator {
 
     #[must_use]
     pub fn with_flow_limit(flow_limit: usize) -> Self {
+        Self::with_limits(flow_limit, MAX_PROCESSES)
+    }
+
+    fn with_limits(flow_limit: usize, process_limit: usize) -> Self {
         Self {
             flows: HashMap::new(),
             processes: HashMap::new(),
             flow_limit,
+            process_limit,
             over_limit: FlowTotals::default(),
             stats: KernelStats::default(),
             stats_baseline: KernelStats::default(),
@@ -91,8 +97,14 @@ impl Aggregator {
     /// them become `?`: a process names itself, and a newline or an escape
     /// sequence would forge rows in a report or act on the terminal.
     pub fn record_process(&mut self, key: ProcKey, meta: ProcessMeta) {
-        if self.processes.len() >= MAX_PROCESSES && !self.processes.contains_key(&key) {
-            return;
+        if self.processes.len() >= self.process_limit && !self.processes.contains_key(&key) {
+            // Reclaim metadata for processes with no active flow so a long run
+            // or a reset does not leave the map permanently full.
+            let active: HashSet<ProcKey> = self.flows.keys().map(|id| id.proc).collect();
+            self.processes.retain(|proc, _| active.contains(proc));
+            if self.processes.len() >= self.process_limit {
+                return;
+            }
         }
         let meta = ProcessMeta {
             comm: meta.comm.map(printable),
@@ -204,14 +216,14 @@ impl Aggregator {
         }
 
         let stats = self.stats_since_reset();
-        if stats.flow_map_full > 0 {
+        if stats.flow_map_full > 0 || stats.flow_map_full_bytes > 0 {
             warnings.push(Warning::FlowMapFull {
                 packets: stats.flow_map_full,
                 bytes: stats.flow_map_full_bytes,
             });
         }
 
-        if self.over_limit.packets > 0 {
+        if self.over_limit.packets > 0 || self.over_limit.bytes > 0 {
             warnings.push(Warning::FlowLimit {
                 flows: self.flow_limit,
                 packets: self.over_limit.packets,
@@ -224,7 +236,7 @@ impl Aggregator {
                 .iter()
                 .filter(|p| p.cost.confidence == want)
                 .map(|p| p.totals.bytes)
-                .sum()
+                .fold(0u64, u64::saturating_add)
         };
 
         let unpriced = sum_where(Confidence::NotPriceable);
@@ -242,7 +254,7 @@ impl Aggregator {
     /// Groups flows by each dimension in turn. Recursion ends when the pivot
     /// runs out of levels, which is what makes the drill-down depth a
     /// configuration rather than a hard-coded shape.
-    fn build(&self, items: &[&Priced<'_>], dims: &[Dimension]) -> Vec<Node> {
+    fn build<'a>(&'a self, items: &[&Priced<'a>], dims: &[Dimension]) -> Vec<Node> {
         let Some((dim, rest)) = dims.split_first() else {
             return Vec::new();
         };
@@ -250,41 +262,47 @@ impl Aggregator {
         // Grouped by identity, not by display name. Two processes can share a
         // name, and a recycled PID a number, without being the same thing, and
         // merging them would silently pool their cost.
-        let mut order: Vec<Group> = Vec::new();
-        let mut groups: HashMap<String, Vec<&Priced<'_>>> = HashMap::new();
-        for item in items {
-            let group = self.group_for(*dim, item);
-            groups.entry(group.key.clone()).or_insert_with(|| {
-                order.push(group.clone());
-                Vec::new()
-            });
-            groups
-                .get_mut(&group.key)
-                .expect("just inserted")
-                .push(item);
+        let mut order: Vec<GroupKey<'a>> = Vec::new();
+        let mut groups: HashMap<GroupKey<'a>, Vec<&Priced<'a>>> = HashMap::new();
+        for &item in items {
+            let key = self.key_for(*dim, item);
+            match groups.entry(key) {
+                Entry::Occupied(mut entry) => entry.get_mut().push(item),
+                Entry::Vacant(entry) => {
+                    order.push(key);
+                    entry.insert(vec![item]);
+                }
+            }
         }
+
+        // Format labels once per distinct group rather than once per flow.
+        let described: Vec<(GroupKey<'a>, String, Option<String>)> = order
+            .into_iter()
+            .map(|key| {
+                let (label, tag) = self.describe_key(key);
+                (key, label, tag)
+            })
+            .collect();
 
         // A name shared by two distinct identities gets its tag appended, so
         // the operator can tell two `nginx` rows apart.
         let mut seen: HashMap<&str, usize> = HashMap::new();
-        for g in &order {
-            *seen.entry(g.label.as_str()).or_default() += 1;
+        for (_, label, _) in &described {
+            *seen.entry(label.as_str()).or_default() += 1;
         }
-        let ambiguous: std::collections::HashSet<String> = seen
+        let ambiguous: HashSet<String> = seen
             .into_iter()
             .filter(|(_, n)| *n > 1)
             .map(|(label, _)| label.to_owned())
             .collect();
 
-        let mut nodes: Vec<Node> = order
+        let mut nodes: Vec<Node> = described
             .into_iter()
-            .map(|group| {
-                let members = groups.remove(&group.key).expect("key came from order");
-                let label = match &group.tag {
-                    Some(tag) if ambiguous.contains(&group.label) => {
-                        format!("{} ({tag})", group.label)
-                    }
-                    _ => group.label.clone(),
+            .map(|(key, label, tag)| {
+                let members = groups.remove(&key).expect("key came from order");
+                let label = match tag {
+                    Some(tag) if ambiguous.contains(&label) => format!("{label} ({tag})"),
+                    _ => label,
                 };
                 let mut node = Self::fold(&label, &members);
                 node.detail = self.detail_for(*dim, &members);
@@ -334,54 +352,52 @@ impl Aggregator {
         node
     }
 
-    fn group_for(&self, dim: Dimension, item: &Priced<'_>) -> Group {
-        let plain = |s: String| Group {
-            key: s.clone(),
-            label: s,
-            tag: None,
-        };
+    fn key_for<'a>(&'a self, dim: Dimension, item: &Priced<'a>) -> GroupKey<'a> {
         match dim {
-            Dimension::Process => {
-                let proc = item.id.proc;
-                if proc.tgid == 0 {
-                    return plain(UNATTRIBUTED.to_owned());
-                }
-                Group {
-                    key: format!("{}:{}", proc.tgid, proc.start_time_ns),
-                    label: self
-                        .processes
-                        .get(&proc)
-                        .and_then(|m| m.comm.clone())
-                        .unwrap_or_else(|| format!("pid {}", proc.tgid)),
-                    tag: Some(format!("pid {}", proc.tgid)),
-                }
-            }
-            Dimension::Container => {
-                let id = self
-                    .processes
+            Dimension::Process if item.id.proc.tgid == 0 => GroupKey::Unattributed,
+            Dimension::Process => GroupKey::Process(item.id.proc),
+            Dimension::Container => GroupKey::Container(
+                self.processes
                     .get(&item.id.proc)
-                    .and_then(|m| m.container_id.as_deref());
-                match id {
-                    None => plain("(host)".to_owned()),
-                    // Shown as the 12 characters `docker ps` and `crictl ps`
-                    // print, keyed by the whole id.
-                    Some(id) => Group {
-                        key: id.to_owned(),
-                        label: id.get(..12).unwrap_or(id).to_owned(),
-                        tag: None,
-                    },
+                    .and_then(|m| m.container_id.as_deref()),
+            ),
+            Dimension::PathClass => GroupKey::PathClass(item.cost.class),
+            Dimension::Region => match item.dest {
+                Some(d) => GroupKey::Region(Some((d.provider, d.region)), PathClass::Internet),
+                None => GroupKey::Region(None, item.cost.class),
+            },
+            Dimension::Service => match item.dest {
+                Some(d) => {
+                    GroupKey::Service(Some(d.service.unwrap_or("(untagged)")), PathClass::Internet)
+                }
+                None => GroupKey::Service(None, item.cost.class),
+            },
+            Dimension::Destination => GroupKey::Destination(item.id.dest),
+        }
+    }
+
+    fn describe_key(&self, key: GroupKey<'_>) -> (String, Option<String>) {
+        match key {
+            GroupKey::Unattributed => (UNATTRIBUTED.to_owned(), None),
+            GroupKey::Process(proc) => {
+                let comm = self.processes.get(&proc).and_then(|m| m.comm.as_deref());
+                match comm {
+                    Some(comm) => (comm.to_owned(), Some(format!("pid {}", proc.tgid))),
+                    None => (format!("pid {}", proc.tgid), None),
                 }
             }
-            Dimension::PathClass => plain(item.cost.class.label().to_owned()),
-            Dimension::Region => plain(item.dest.map_or_else(
-                || INTERNET.to_owned(),
-                |d| format!("{}/{}", d.provider.as_str(), d.region),
-            )),
-            Dimension::Service => plain(match item.dest {
-                None => INTERNET.to_owned(),
-                Some(d) => d.service.unwrap_or("(untagged)").to_owned(),
-            }),
-            Dimension::Destination => plain(item.id.dest.to_string()),
+            GroupKey::Container(None) => ("(host)".to_owned(), None),
+            // Shown as the 12 characters `docker ps` and `crictl ps` print,
+            // keyed by the whole id.
+            GroupKey::Container(Some(id)) => (id.get(..12).unwrap_or(id).to_owned(), None),
+            GroupKey::PathClass(class)
+            | GroupKey::Region(None, class)
+            | GroupKey::Service(None, class) => (class.label().to_owned(), None),
+            GroupKey::Region(Some((provider, region)), _) => {
+                (format!("{}/{region}", provider.as_str()), None)
+            }
+            GroupKey::Service(Some(service), _) => (service.to_owned(), None),
+            GroupKey::Destination(dest) => (dest.to_string(), None),
         }
     }
 
@@ -404,15 +420,17 @@ impl Aggregator {
     }
 }
 
-/// How one row of a level is identified, named, and disambiguated.
-#[derive(Debug, Clone)]
-struct Group {
-    /// Identity. Two items with the same key are the same row.
-    key: String,
-    /// What the operator reads.
-    label: String,
-    /// Appended to the label only when another row shares it.
-    tag: Option<String>,
+/// Typed identity for one row of a level, avoiding per-flow string allocations
+/// while grouping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum GroupKey<'a> {
+    Unattributed,
+    Process(ProcKey),
+    Container(Option<&'a str>),
+    PathClass(PathClass),
+    Region(Option<(Provider, &'a str)>, PathClass),
+    Service(Option<&'a str>, PathClass),
+    Destination(IpAddr),
 }
 
 /// Label for bytes the kernel counted but could not attach to a process.
@@ -1091,6 +1109,62 @@ nat_processing = "0.045"
                 .iter()
                 .any(|w| matches!(w, Warning::FlowLimit { .. })),
             "a reset forgets the dropped flows"
+        );
+    }
+
+    #[test]
+    fn pivoting_by_destination_keeps_local_and_private_traffic_out_of_internet() {
+        let mut agg = Aggregator::new();
+        agg.ingest(delta(flow(1, "203.0.113.9"), GIB));
+        agg.ingest(delta(flow(2, "10.0.9.9"), GIB));
+        agg.ingest(delta(flow(3, "127.0.0.1"), GIB));
+
+        let f = Fixture::new(false);
+        let snap = f.snapshot(&agg, &Pivot::by_destination());
+        let internet = snap
+            .roots
+            .iter()
+            .find(|r| r.label == "internet")
+            .expect("internet row");
+        assert_eq!(internet.bytes, GIB);
+        assert_eq!(internet.confidence, Confidence::Priced);
+        assert!(snap.roots.iter().any(|r| r.label == "private (unpriced)"));
+        assert!(snap.roots.iter().any(|r| r.label == "local"));
+    }
+
+    #[test]
+    fn process_metadata_reclaims_inactive_entries_once_full() {
+        let mut agg = Aggregator::with_limits(MAX_FLOWS, 2);
+        agg.record_process(
+            proc(1),
+            ProcessMeta {
+                comm: Some("old-a".into()),
+                ..Default::default()
+            },
+        );
+        agg.record_process(
+            proc(2),
+            ProcessMeta {
+                comm: Some("old-b".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(agg.process_count(), 2);
+
+        // Neither process has an active flow, so a new process can be named
+        // once the limit is reached.
+        agg.record_process(
+            proc(3),
+            ProcessMeta {
+                comm: Some("fresh".into()),
+                ..Default::default()
+            },
+        );
+        agg.ingest(delta(flow(3, "203.0.113.9"), GIB));
+        let f = Fixture::new(false);
+        assert_eq!(
+            f.snapshot(&agg, &Pivot::by_process()).roots[0].label,
+            "fresh"
         );
     }
 }
