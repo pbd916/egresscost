@@ -1,5 +1,5 @@
 ---
-name: data
+name: Data
 
 # The cloud IP-range files are build inputs, not repository contents: a few
 # megabytes that change weekly. What this workflow protects is the thing that
@@ -26,7 +26,7 @@ env:
 
 jobs:
   upstream:
-    name: upstream range files still parse
+    name: Upstream range files still parse
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,10 +37,10 @@ jobs:
       # Fetches AWS and GCP from their stable endpoints and compiles the table.
       # Azure has no stable URL for its weekly file, so it is absent here and
       # the compile is told to accept that.
-      - name: fetch and compile
+      - name: Fetch and compile
         run: cargo xtask fetch-data --allow-missing-azure
 
-      - name: the compiled table must be plausible
+      - name: The compiled table must be plausible
         run: |
           ls -l data/compiled/ranges.bin
           # A table this small means a fetch returned an error page that
@@ -50,7 +50,7 @@ jobs:
           echo "compiled table is $size bytes"
           test "$size" -gt 100000
 
-      - name: a binary built against real ranges resolves real addresses
+      - name: A binary built against real ranges resolves real addresses
         run: |
           cargo build -p egresscost
           ./target/debug/egresscost --provider aws --region us-east-1 prices \
@@ -58,7 +58,7 @@ jobs:
           grep -qv "no ranges loaded" /tmp/prices.txt
 
   rates:
-    name: rate table age
+    name: Rate table age
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,7 +71,7 @@ jobs:
         with:
           key: rates
 
-      - name: check
+      - name: Check
         id: check
         continue-on-error: true
         run: cargo xtask check-prices --max-age-days 90
@@ -80,7 +80,7 @@ jobs:
       # List API needs credentials this tool deliberately does not ask for.
       # Scraping them unattended is how a tool starts quietly reporting wrong
       # money, so a stale table opens an issue for a person instead.
-      - name: ask a human to refresh the table
+      - name: Ask a human to refresh the table
         if: steps.check.outcome == 'failure'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:

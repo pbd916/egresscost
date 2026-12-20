@@ -1,5 +1,5 @@
 ---
-name: kernel
+name: Kernel
 
 # Building the eBPF object needs a nightly toolchain and bpf-linker, and running
 # it needs privileges. Kept apart from `ci` so a toolchain problem here cannot
@@ -31,14 +31,14 @@ env:
 
 jobs:
   build:
-    name: build the eBPF object
+    name: Build the eBPF object
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: nightly with rust-src
+      - name: Nightly with rust-src
         run: rustup toolchain install nightly --component rust-src --profile minimal
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -55,7 +55,7 @@ jobs:
           rm bpf-linker.tar.zst
           bpf-linker --version
 
-      - name: build
+      - name: Build
         run: cargo xtask build-ebpf --release
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -65,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   load:
-    name: load and count on the runner kernel
+    name: Load and count on the runner kernel
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -77,7 +77,7 @@ jobs:
           name: bpf-object
           path: data/compiled
 
-      - name: what we are running on
+      - name: What we are running on
         run: |
           uname -a
           test -r /sys/kernel/btf/vmlinux && echo "BTF present" || echo "NO BTF"
@@ -87,7 +87,7 @@ jobs:
         with:
           key: kernel-load
 
-      - name: preflight
+      - name: Preflight
         run: |
           cargo build -p egresscost
           sudo ./target/debug/egresscost preflight
@@ -95,7 +95,7 @@ jobs:
       # The variables are passed by hand: `sudo -E` drops them on this runner.
       # The tests that prove the two halves of the datapath agree: exact wire
       # bytes from the skb hook, correct process from the ownership probes.
-      - name: kernel integration tests
+      - name: Kernel integration tests
         env:
           EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
         run: |
@@ -103,7 +103,7 @@ jobs:
           sudo env "PATH=$PATH" "EGRESSCOST_BPF_OBJECT=$EGRESSCOST_BPF_OBJECT" cargo test -p egresscost-collect --test kernel \
             -- --ignored --test-threads=1 --nocapture
 
-      - name: record and replay a real capture
+      - name: Record and replay a real capture
         env:
           EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
         run: |
@@ -119,7 +119,7 @@ jobs:
             --provider aws --region us-east-1
 
   kernels:
-    name: kernel ${{ matrix.kernel }}
+    name: Kernel ${{ matrix.kernel }}
     needs: build
     # The 5.12 floor is the riskiest claim in the design: it is where
     # bpf_get_socket_cookie became available to tracing programs, and the
@@ -164,20 +164,20 @@ jobs:
           key: vmtest-${{ matrix.kernel }}
 
       # The runner has /dev/kvm, but only for root; without it QEMU fails.
-      - name: let qemu use kvm
+      - name: Let QEMU use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: qemu and vmtest
+      - name: QEMU and vmtest
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y qemu-system-x86 qemu-guest-agent zstd
           cargo install vmtest --locked --version 0.18.0
 
-      - name: fetch the kernel image
+      - name: Fetch the kernel image
         # cilium publishes kernel images built for eBPF CI; the same source
         # cilium/ebpf tests against.
         run: |
@@ -187,14 +187,14 @@ jobs:
           docker rm kernel-image
           ls -l ./vmlinuz-${{ matrix.kernel }}
 
-      - name: build the test binary
+      - name: Build the test binary
         run: |
           cargo test -p egresscost-collect --test kernel --no-run --message-format=json \
             | jq -r 'select(.executable != null and (.target.name == "kernel")) | .executable' \
             | tail -1 > /tmp/test-binary
           cat /tmp/test-binary
 
-      - name: run the kernel tests under ${{ matrix.kernel }}
+      - name: Run the kernel tests under ${{ matrix.kernel }}
         env:
           EGRESSCOST_BPF_OBJECT: ${{ github.workspace }}/data/compiled/egresscost.bpf.o
         run: |
