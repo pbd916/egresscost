@@ -8,6 +8,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-20
+
 ### Added
 
 - Attribute IPv6 UDP traffic through a best-effort `udpv6_sendmsg` probe.
