@@ -172,6 +172,26 @@ pub fn http_get(
     Ok(body.to_owned())
 }
 
+/// Outcome of probing one cloud provider's metadata endpoint.
+#[derive(Debug, PartialEq, Eq)]
+enum Probe {
+    Found(Detection),
+    NotThisCloud,
+    /// The shared metadata address could not be reached at all, so trying the
+    /// remaining providers on the same IP would only burn more timeouts.
+    Unreachable,
+}
+
+fn is_unreachable(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::TimedOut
+            | std::io::ErrorKind::ConnectionRefused
+            | std::io::ErrorKind::NetworkUnreachable
+            | std::io::ErrorKind::HostUnreachable
+    )
+}
+
 /// Tries each provider's metadata service in turn.
 #[must_use]
 pub fn detect(timeout: Duration) -> Detection {
@@ -179,14 +199,12 @@ pub fn detect(timeout: Duration) -> Detection {
         return Detection::unknown("metadata address is not parseable");
     };
 
-    if let Some(d) = detect_aws(addr, timeout) {
-        return d;
-    }
-    if let Some(d) = detect_gcp(addr, timeout) {
-        return d;
-    }
-    if let Some(d) = detect_azure(addr, timeout) {
-        return d;
+    for probe in [detect_aws, detect_gcp, detect_azure] {
+        match probe(addr, timeout) {
+            Probe::Found(d) => return d,
+            Probe::Unreachable => break,
+            Probe::NotThisCloud => {}
+        }
     }
     Detection::unknown(
         "no cloud metadata service answered; pass --provider and --region to price egress",
@@ -196,38 +214,66 @@ pub fn detect(timeout: Duration) -> Detection {
 /// AWS, using `IMDSv2`. A token is required first; `IMDSv1` is not attempted,
 /// because hosts configured to require v2 would otherwise answer 401 and be
 /// misread as "not AWS".
-fn detect_aws(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
-    let token = http_get(
+fn detect_aws(addr: SocketAddr, timeout: Duration) -> Probe {
+    let token = match http_get(
         addr,
         "PUT",
         "/latest/api/token",
         &[("X-aws-ec2-metadata-token-ttl-seconds", "60")],
         timeout,
-    )
-    .ok()?;
+    ) {
+        Ok(token) => token,
+        Err(err) if is_unreachable(&err) => return Probe::Unreachable,
+        Err(_) => return Probe::NotThisCloud,
+    };
+    let token = token.trim();
+    if token.is_empty() || token.bytes().any(|b| b == b'\r' || b == b'\n') {
+        return Probe::NotThisCloud;
+    }
 
-    let az = http_get(
+    let Ok(az) = http_get(
         addr,
         "GET",
         "/latest/meta-data/placement/availability-zone",
-        &[("X-aws-ec2-metadata-token", token.trim())],
+        &[("X-aws-ec2-metadata-token", token)],
+        timeout,
+    ) else {
+        return Probe::NotThisCloud;
+    };
+    let az = az.trim();
+    if !is_place_name(az) {
+        return Probe::NotThisCloud;
+    }
+
+    // Prefer the explicit region endpoint so AWS Local Zones report their
+    // parent region, falling back to stripping the zone suffix.
+    let region = http_get(
+        addr,
+        "GET",
+        "/latest/meta-data/placement/region",
+        &[("X-aws-ec2-metadata-token", token)],
         timeout,
     )
-    .ok()?;
-    let az = az.trim();
-    let region = aws_region_from_az(az)?;
+    .ok()
+    .map(|r| r.trim().to_owned())
+    .filter(|r| is_place_name(r))
+    .or_else(|| aws_region_from_az(az));
+    let Some(region) = region else {
+        return Probe::NotThisCloud;
+    };
+
     // Not found on an instance without one.
     let public_ip = http_get(
         addr,
         "GET",
         "/latest/meta-data/public-ipv4",
-        &[("X-aws-ec2-metadata-token", token.trim())],
+        &[("X-aws-ec2-metadata-token", token)],
         timeout,
     )
     .ok()
     .and_then(|ip| ip.trim().parse().ok());
 
-    Some(Detection {
+    Probe::Found(Detection {
         identity: HostIdentity {
             provider: Some(Provider::Aws),
             region: Some(region),
@@ -238,16 +284,21 @@ fn detect_aws(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
     })
 }
 
-fn detect_gcp(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
-    let body = http_get(
+fn detect_gcp(addr: SocketAddr, timeout: Duration) -> Probe {
+    let body = match http_get(
         addr,
         "GET",
         "/computeMetadata/v1/instance/zone",
         &[("Metadata-Flavor", "Google")],
         timeout,
-    )
-    .ok()?;
-    let (zone, region) = gcp_zone_and_region(&body)?;
+    ) {
+        Ok(body) => body,
+        Err(err) if is_unreachable(&err) => return Probe::Unreachable,
+        Err(_) => return Probe::NotThisCloud,
+    };
+    let Some((zone, region)) = gcp_zone_and_region(&body) else {
+        return Probe::NotThisCloud;
+    };
     let public_ip = http_get(
         addr,
         "GET",
@@ -258,7 +309,7 @@ fn detect_gcp(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
     .ok()
     .and_then(|ip| ip.trim().parse().ok());
 
-    Some(Detection {
+    Probe::Found(Detection {
         identity: HostIdentity {
             provider: Some(Provider::Gcp),
             region: Some(region),
@@ -269,18 +320,23 @@ fn detect_gcp(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
     })
 }
 
-fn detect_azure(addr: SocketAddr, timeout: Duration) -> Option<Detection> {
-    let body = http_get(
+fn detect_azure(addr: SocketAddr, timeout: Duration) -> Probe {
+    let body = match http_get(
         addr,
         "GET",
         "/metadata/instance?api-version=2021-02-01",
         &[("Metadata", "true")],
         timeout,
-    )
-    .ok()?;
-    let (location, zone) = azure_location_and_zone(&body)?;
+    ) {
+        Ok(body) => body,
+        Err(err) if is_unreachable(&err) => return Probe::Unreachable,
+        Err(_) => return Probe::NotThisCloud,
+    };
+    let Some((location, zone)) = azure_location_and_zone(&body) else {
+        return Probe::NotThisCloud;
+    };
 
-    Some(Detection {
+    Probe::Found(Detection {
         identity: HostIdentity {
             provider: Some(Provider::Azure),
             region: Some(location),
@@ -493,5 +549,16 @@ mod tests {
                 detection.source
             );
         }
+    }
+
+    #[test]
+    fn an_unreachable_endpoint_stops_probing_the_remaining_clouds() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        assert_eq!(
+            detect_aws(addr, Duration::from_millis(200)),
+            Probe::Unreachable
+        );
     }
 }

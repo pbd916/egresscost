@@ -4,6 +4,7 @@
 //! tested against real samples on any host.
 
 use std::collections::HashMap;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use egresscost_abi::ProcKey;
@@ -129,7 +130,9 @@ pub fn parse_container_id(cgroup: &str) -> Option<String> {
     const ID_LEN: usize = 64;
 
     for line in cgroup.lines() {
-        let path = line.rsplit(':').next()?;
+        let Some(path) = line.splitn(3, ':').nth(2) else {
+            continue;
+        };
         for segment in path.rsplit('/') {
             // Strip the decorations runtimes add: `docker-<id>.scope`,
             // `cri-containerd-<id>.scope`, `crio-<id>.scope`.
@@ -155,6 +158,15 @@ fn read_stat(dir: &Path) -> Option<String> {
         .map(|raw| String::from_utf8_lossy(&raw).into_owned())
 }
 
+/// Reads at most `limit` bytes from a `/proc` file so a process with a
+/// megabyte-long argv cannot cause megabyte allocations on every poll.
+fn read_bounded(path: &Path, limit: u64) -> Option<Vec<u8>> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut buf = Vec::new();
+    file.take(limit).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
 /// Reads everything we can learn about one process.
 ///
 /// Returns `None` when the process has gone, which is routine rather than
@@ -166,8 +178,8 @@ pub fn read_process(proc_root: &Path, tgid: u32, max_cmdline: usize) -> Option<P
     let stat = read_stat(&dir)?;
 
     let comm = parse_comm(&stat).map(str::to_owned);
-    let cmdline = std::fs::read(dir.join("cmdline"))
-        .ok()
+    let cmdline_limit = max_cmdline.saturating_mul(4).max(4_096) as u64;
+    let cmdline = read_bounded(&dir.join("cmdline"), cmdline_limit)
         .and_then(|raw| parse_cmdline(&raw, max_cmdline));
     let container_id = std::fs::read_to_string(dir.join("cgroup"))
         .ok()
@@ -305,6 +317,30 @@ mod tests {
             parse_container_id("0::/system.slice/docker-abc123.scope\n"),
             None
         );
+    }
+
+    #[test]
+    fn a_colon_in_a_cgroup_path_does_not_hide_the_container_id() {
+        const ID: &str = "3f2a1b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708";
+        let cgroup = format!("0::/system.slice/app:prod/docker-{ID}.scope\n");
+        assert_eq!(parse_container_id(&cgroup).as_deref(), Some(ID));
+    }
+
+    #[test]
+    fn a_huge_cmdline_is_read_bounded_and_truncated() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("77");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("stat"), NGINX).unwrap();
+        let mut huge = b"worker\0".to_vec();
+        huge.resize(64 * 1024, b'x');
+        std::fs::write(dir.join("cmdline"), huge).unwrap();
+
+        let meta = read_process(root.path(), 77, 40).expect("still read");
+        let cmdline = meta.cmdline.expect("cmdline present");
+        assert!(cmdline.starts_with("worker x"), "{cmdline}");
+        assert!(cmdline.ends_with("..."), "{cmdline}");
+        assert!(cmdline.len() <= 43, "{cmdline}");
     }
 
     /// Writes `<root>/<tgid>/stat` for a process started `ticks` after boot.
