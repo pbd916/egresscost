@@ -256,7 +256,7 @@ fn build_ebpf(root: &Path, release: bool) -> Result<()> {
         bail!(
             "building the eBPF programs failed. This needs a nightly toolchain and \
              bpf-linker: rustup toolchain install nightly --component rust-src && \
-             cargo install bpf-linker"
+             cargo binstall bpf-linker"
         );
     }
 
