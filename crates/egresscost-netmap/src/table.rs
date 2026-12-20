@@ -81,7 +81,8 @@ pub fn encode(rows: &[Row]) -> Vec<u8> {
     out.extend_from_slice(&0u16.to_le_bytes()); // reserved
     out.extend_from_slice(&(strings.len() as u32).to_le_bytes());
     for s in &strings {
-        out.extend_from_slice(&(s.len() as u16).to_le_bytes());
+        let len = u16::try_from(s.len()).expect("region or service name fits in 65535 bytes");
+        out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(s.as_bytes());
     }
     out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
@@ -105,8 +106,19 @@ pub fn decode(bytes: &[u8]) -> Result<NetMap, TableError> {
     }
     let _reserved = r.u16()?;
 
-    let string_count = r.u32()?;
-    let mut strings = Vec::with_capacity(string_count as usize);
+    let string_count = r.u32()? as usize;
+    // Each string takes at least its two-byte length prefix. Check before
+    // allocating so a crafted header cannot trigger an OOM abort.
+    let min_string_bytes = string_count.checked_mul(2);
+    if min_string_bytes.is_none_or(|n| n > r.remaining()) {
+        return Err(TableError::Truncated {
+            expected: min_string_bytes
+                .and_then(|n| r.at.checked_add(n))
+                .unwrap_or(usize::MAX),
+            found: bytes.len(),
+        });
+    }
+    let mut strings = Vec::with_capacity(string_count);
     for _ in 0..string_count {
         let len = r.u16()? as usize;
         let raw = r.take(len)?;
@@ -114,7 +126,17 @@ pub fn decode(bytes: &[u8]) -> Result<NetMap, TableError> {
     }
 
     let prefix_count = r.u32()? as usize;
-    let mut builder = NetMapBuilder::new();
+    let min_record_bytes = prefix_count.checked_mul(RECORD_LEN);
+    if min_record_bytes.is_none_or(|n| n > r.remaining()) {
+        return Err(TableError::Truncated {
+            expected: min_record_bytes
+                .and_then(|n| r.at.checked_add(n))
+                .unwrap_or(usize::MAX),
+            found: bytes.len(),
+        });
+    }
+    let string_len = strings.len();
+    let mut builder = NetMapBuilder::from_strings(strings);
     for _ in 0..prefix_count {
         let record = r.take(RECORD_LEN)?;
         let provider = provider_from_code(record[0]).ok_or(TableError::BadProvider(record[0]))?;
@@ -134,21 +156,18 @@ pub fn decode(bytes: &[u8]) -> Result<NetMap, TableError> {
         let prefix = Prefix::new(addr, prefix_len)
             .ok_or_else(|| TableError::BadPrefix(format!("{addr}/{prefix_len}")))?;
 
-        let region = strings
-            .get(region_id as usize)
-            .ok_or(TableError::BadStringRef(region_id))?;
+        if region_id as usize >= string_len {
+            return Err(TableError::BadStringRef(region_id));
+        }
         let service = if service_id == NO_SERVICE {
             None
+        } else if service_id as usize >= string_len {
+            return Err(TableError::BadStringRef(service_id));
         } else {
-            Some(
-                strings
-                    .get(service_id as usize)
-                    .ok_or(TableError::BadStringRef(service_id))?
-                    .as_str(),
-            )
+            Some(service_id)
         };
 
-        builder.insert(prefix, provider, region, service);
+        builder.insert_ids(prefix, provider, region_id, service);
     }
 
     Ok(builder.build())
@@ -194,6 +213,10 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     const fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, at: 0 }
+    }
+
+    const fn remaining(&self) -> usize {
+        self.bytes.len() - self.at
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8], TableError> {
@@ -386,5 +409,15 @@ mod tests {
         let records_start = bytes.len() - sample().len() * RECORD_LEN;
         bytes[records_start + 1] = 33; // /33 on an IPv4 prefix
         assert!(matches!(decode(&bytes), Err(TableError::BadPrefix(_))));
+    }
+
+    #[test]
+    fn a_table_claiming_billions_of_strings_is_refused_before_allocating() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&MAGIC);
+        bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(matches!(decode(&bytes), Err(TableError::Truncated { .. })));
     }
 }

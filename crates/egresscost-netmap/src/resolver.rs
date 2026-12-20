@@ -89,7 +89,7 @@ pub struct NetMapBuilder {
 #[derive(Debug)]
 pub struct NetMap {
     strings: Vec<String>,
-    v4: Vec<HashMap<u128, Entry>>,
+    v4: Vec<HashMap<u32, Entry>>,
     v6: Vec<HashMap<u128, Entry>>,
     /// Populated prefix lengths, longest first.
     v4_lengths: Vec<u8>,
@@ -101,6 +101,16 @@ impl NetMapBuilder {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Starts a builder with an already-interned string table, avoiding
+    /// re-hashing every string when loading a compiled table.
+    pub(crate) fn from_strings(strings: Vec<String>) -> Self {
+        Self {
+            strings,
+            string_ids: HashMap::new(),
+            entries: HashMap::new(),
+        }
     }
 
     fn intern(&mut self, s: &str) -> u32 {
@@ -146,10 +156,40 @@ impl NetMapBuilder {
         );
     }
 
+    /// Adds a prefix whose region and service ids already index `self.strings`.
+    pub(crate) fn insert_ids(
+        &mut self,
+        prefix: Prefix,
+        provider: Provider,
+        region: u32,
+        service: Option<u32>,
+    ) {
+        let incoming = specificity(service.map(|id| self.strings[id as usize].as_str()));
+        if let Some(existing) = self.entries.get(&prefix) {
+            let current = specificity(
+                existing
+                    .service
+                    .map(|id| self.strings[id as usize].as_str()),
+            );
+            if incoming <= current {
+                return;
+            }
+        }
+        self.entries.insert(
+            prefix,
+            Entry {
+                provider,
+                region,
+                service,
+                prefix,
+            },
+        );
+    }
+
     #[must_use]
     pub fn build(self) -> NetMap {
-        let mut v4 = vec![HashMap::new(); 33];
-        let mut v6 = vec![HashMap::new(); 129];
+        let mut v4: Vec<HashMap<u32, Entry>> = vec![HashMap::new(); 33];
+        let mut v6: Vec<HashMap<u128, Entry>> = vec![HashMap::new(); 129];
         let count = self.entries.len();
 
         for (prefix, entry) in self.entries {
@@ -157,21 +197,24 @@ impl NetMapBuilder {
             if prefix.is_ipv6() {
                 v6[len].insert(prefix.network_bits(), entry);
             } else {
-                v4[len].insert(prefix.network_bits(), entry);
+                v4[len].insert(prefix.network_bits() as u32, entry);
             }
         }
 
-        let populated = |buckets: &[HashMap<u128, Entry>]| -> Vec<u8> {
-            buckets
-                .iter()
-                .enumerate()
-                .rev()
-                .filter(|(_, b)| !b.is_empty())
-                .map(|(len, _)| len as u8)
-                .collect()
-        };
-        let v4_lengths = populated(&v4);
-        let v6_lengths = populated(&v6);
+        let v4_lengths: Vec<u8> = v4
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, b)| !b.is_empty())
+            .map(|(len, _)| len as u8)
+            .collect();
+        let v6_lengths: Vec<u8> = v6
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, b)| !b.is_empty())
+            .map(|(len, _)| len as u8)
+            .collect();
 
         NetMap {
             strings: self.strings,
@@ -192,16 +235,16 @@ impl NetMap {
     pub fn lookup(&self, addr: IpAddr) -> Option<Destination<'_>> {
         let entry = match addr {
             IpAddr::V4(a) => {
-                let bits = u128::from(u32::from(a));
+                let bits = u32::from(a);
                 self.v4_lengths
                     .iter()
-                    .find_map(|&len| self.v4[len as usize].get(&(bits & mask(len, 32))).copied())
+                    .find_map(|&len| self.v4[len as usize].get(&(bits & mask_v4(len))).copied())
             }
             IpAddr::V6(a) => {
                 let bits = u128::from(a);
                 self.v6_lengths
                     .iter()
-                    .find_map(|&len| self.v6[len as usize].get(&(bits & mask(len, 128))).copied())
+                    .find_map(|&len| self.v6[len as usize].get(&(bits & mask_v6(len))).copied())
             }
         }?;
 
@@ -232,11 +275,19 @@ impl NetMap {
     }
 }
 
-const fn mask(len: u8, width: u8) -> u128 {
+const fn mask_v4(len: u8) -> u32 {
     if len == 0 {
         0
     } else {
-        u128::MAX << (width - len)
+        u32::MAX << (32 - len)
+    }
+}
+
+const fn mask_v6(len: u8) -> u128 {
+    if len == 0 {
+        0
+    } else {
+        u128::MAX << (128 - len)
     }
 }
 
