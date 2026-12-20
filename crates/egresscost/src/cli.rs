@@ -169,7 +169,8 @@ pub fn parse_duration(raw: &str) -> Result<Duration, String> {
     if seconds <= 0.0 {
         return Err(format!("{raw:?} is not long enough to measure anything"));
     }
-    Ok(Duration::from_secs_f64(seconds))
+    Duration::try_from_secs_f64(seconds)
+        .map_err(|_| format!("{raw:?} is too large to be a usable duration"))
 }
 
 #[cfg(test)]
@@ -214,7 +215,17 @@ mod tests {
 
     #[test]
     fn refuses_input_that_is_not_a_duration() {
-        for bad in ["", "  ", "soon", "ms", "-5s", "5 fortnights", "5d"] {
+        for bad in [
+            "",
+            "  ",
+            "soon",
+            "ms",
+            "-5s",
+            "5 fortnights",
+            "5d",
+            "1e308h",
+            "99999999999999999999s",
+        ] {
             assert!(parse_duration(bad).is_err(), "{bad:?} should be refused");
         }
     }

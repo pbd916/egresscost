@@ -121,19 +121,25 @@ extern "C" fn on_interrupt(_signal: libc::c_int) {
     }
 }
 
-/// Makes ctrl-c stop a recording cleanly, so the capture it wrote is readable.
+/// Makes ctrl-c and SIGTERM stop a recording cleanly, so the capture it wrote
+/// is readable.
 #[cfg(unix)]
 fn install_interrupt_handler() {
-    // SAFETY: registers a plain function pointer as the SIGINT handler. The
-    // handler touches only an atomic and `_exit`.
-    let previous = unsafe {
-        libc::signal(
-            libc::SIGINT,
-            on_interrupt as extern "C" fn(libc::c_int) as libc::sighandler_t,
-        )
-    };
-    if previous == libc::SIG_ERR {
-        tracing::warn!("could not install an interrupt handler; ctrl-c will not flush the capture");
+    for sig in [libc::SIGINT, libc::SIGTERM] {
+        // SAFETY: registers a plain function pointer as the signal handler. The
+        // handler touches only an atomic and `_exit`.
+        let previous = unsafe {
+            libc::signal(
+                sig,
+                on_interrupt as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            )
+        };
+        if previous == libc::SIG_ERR {
+            tracing::warn!(
+                signal = sig,
+                "could not install an interrupt handler; interruption may not flush the capture"
+            );
+        }
     }
 }
 

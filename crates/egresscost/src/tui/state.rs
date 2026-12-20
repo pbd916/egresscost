@@ -4,16 +4,18 @@
 //! asserting on state, with no terminal involved.
 
 use egresscost_core::{Dimension, Node, Pivot, Snapshot};
+use egresscost_pricing::Confidence;
 
 /// A row as it appears on screen: a node plus where it sits in the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VisibleRow {
-    pub path: Vec<usize>,
+    pub path: Vec<String>,
     pub depth: usize,
     pub label: String,
     pub detail: Option<String>,
     pub bytes: u64,
     pub cost_nano_usd: i128,
+    pub confidence: Confidence,
     pub has_children: bool,
     pub expanded: bool,
 }
@@ -64,8 +66,9 @@ const PIVOTS: &[(&str, &[Dimension])] = &[
 pub struct UiState {
     /// Index into the visible rows.
     selected: usize,
-    /// Paths of expanded nodes, as index paths from the roots.
-    expanded: std::collections::HashSet<Vec<usize>>,
+    /// Paths of expanded nodes, as label paths from the roots so expansion
+    /// follows a row when the tree reorders.
+    expanded: std::collections::HashSet<Vec<String>>,
     pivot_index: usize,
     filter: String,
     /// Whether the filter box is taking key presses.
@@ -142,9 +145,15 @@ impl UiState {
         rows
     }
 
-    fn walk(&self, nodes: &[Node], path: &mut Vec<usize>, depth: usize, out: &mut Vec<VisibleRow>) {
-        for (index, node) in nodes.iter().enumerate() {
-            path.push(index);
+    fn walk(
+        &self,
+        nodes: &[Node],
+        path: &mut Vec<String>,
+        depth: usize,
+        out: &mut Vec<VisibleRow>,
+    ) {
+        for node in nodes {
+            path.push(node.label.clone());
 
             // The filter applies to top-level rows only. Filtering deeper
             // levels would hide the children of a row that matched, which is
@@ -159,6 +168,7 @@ impl UiState {
                     detail: node.detail.clone(),
                     bytes: node.bytes,
                     cost_nano_usd: node.total_cost().as_nano_usd(),
+                    confidence: node.confidence,
                     has_children: !node.children.is_empty(),
                     expanded,
                 });
@@ -270,12 +280,15 @@ impl UiState {
         }
     }
 
+    /// Clears navigation and expansion state after a counter reset.
+    pub fn reset(&mut self) {
+        self.expanded.clear();
+        self.selected = 0;
+    }
+
     /// Drops expansion state for rows that no longer exist.
-    ///
-    /// Without this, a path expanded when a process was third-largest keeps
-    /// that index as the tree reorders, and the wrong row appears open.
     pub fn prune(&mut self, snapshot: &Snapshot) {
-        let live: std::collections::HashSet<Vec<usize>> = self
+        let live: std::collections::HashSet<Vec<String>> = self
             .visible_rows(snapshot)
             .into_iter()
             .map(|r| r.path)
@@ -778,5 +791,23 @@ nat_processing = "0.045"
             "a process has destinations beneath it"
         );
         assert!(!rows[0].expanded);
+    }
+
+    #[test]
+    fn expansion_follows_a_process_when_rows_reorder() {
+        let mut w = world();
+        let mut ui = UiState::new();
+        // Select and expand `backup`, which starts second behind `nginx`.
+        press(&mut ui, &w, &[Key::Down, Key::Right]);
+        // Now `backup` overtakes `nginx` in cost.
+        w.traffic(200, "203.0.113.11", 50 * GIB);
+
+        let snap = w.snapshot(&ui);
+        ui.prune(&snap);
+        let rows = ui.visible_rows(&snap);
+        assert_eq!(rows[0].label, "backup");
+        assert!(rows[0].expanded, "backup should stay expanded");
+        let nginx = rows.iter().find(|r| r.label == "nginx").unwrap();
+        assert!(!nginx.expanded, "nginx must not inherit backup's expansion");
     }
 }

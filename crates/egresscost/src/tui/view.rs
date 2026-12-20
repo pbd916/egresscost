@@ -4,7 +4,7 @@
 //! be rendered into a test backend and asserted on without a terminal.
 
 use egresscost_core::Snapshot;
-use egresscost_pricing::{CostModel, Money};
+use egresscost_pricing::{Confidence, CostModel, Money};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -13,7 +13,7 @@ use ratatui::Frame;
 
 use crate::format;
 use crate::report::{self, Context};
-use crate::tui::state::UiState;
+use crate::tui::state::{UiState, VisibleRow};
 
 /// Rows the cost column colours as hot. Kept modest: colouring everything
 /// colours nothing.
@@ -58,7 +58,7 @@ fn render_header(
     context: &Context,
     ui: &UiState,
 ) {
-    let monthly = projected_monthly(snapshot);
+    let monthly = snapshot.projected_monthly_cost();
 
     let mut lines = vec![
         Line::from(vec![
@@ -116,6 +116,9 @@ fn render_header(
     if ui.is_frozen() {
         caveats.push("FROZEN".to_owned());
     }
+    if report::stale_rate_days(&model.table().meta().retrieved).is_some() {
+        caveats.push("STALE RATES".to_owned());
+    }
     lines.push(Line::from(Span::styled(
         caveats.join("  |  "),
         Style::default().fg(Color::DarkGray),
@@ -125,17 +128,6 @@ fn render_header(
         Paragraph::new(lines).block(Block::default().borders(Borders::BOTTOM)),
         area,
     );
-}
-
-fn projected_monthly(snapshot: &Snapshot) -> Money {
-    const SECONDS_PER_MONTH: f64 = 30.0 * 24.0 * 3600.0;
-
-    let secs = snapshot.elapsed.as_secs_f64();
-    if secs <= 0.0 {
-        return Money::ZERO;
-    }
-    let scale = SECONDS_PER_MONTH / secs;
-    Money::from_nano_usd((snapshot.total_cost().as_nano_usd() as f64 * scale) as i128)
 }
 
 fn render_rows(frame: &mut Frame<'_>, area: Rect, snapshot: &Snapshot, ui: &UiState) {
@@ -154,8 +146,10 @@ fn render_rows(frame: &mut Frame<'_>, area: Rect, snapshot: &Snapshot, ui: &UiSt
         return;
     }
 
-    let total = snapshot.totals.bytes.max(1);
-    let name_width = usize::from(area.width).saturating_sub(46).max(12);
+    let total_bytes = snapshot.totals.bytes.max(1);
+    let total_cost = snapshot.total_cost().as_nano_usd();
+    let flex_width = usize::from(area.width).saturating_sub(40);
+    let name_col = (flex_width * 2 / 3).max(12);
 
     // Only what fits is built, so a busy host with tens of thousands of rows
     // costs the same to draw as a quiet one.
@@ -171,56 +165,18 @@ fn render_rows(frame: &mut Frame<'_>, area: Rect, snapshot: &Snapshot, ui: &UiSt
         .skip(first)
         .take(height)
         .map(|(index, row)| {
-            let marker = if row.has_children {
-                if row.expanded {
-                    "-"
-                } else {
-                    "+"
-                }
-            } else {
-                " "
-            };
-            let name = format!(
-                "{}{marker} {}",
-                "  ".repeat(row.depth),
-                format::truncate(&row.label, name_width)
-            );
-            let share = row.bytes as f64 / total as f64;
-            let cost = Money::from_nano_usd(row.cost_nano_usd);
-
-            let cost_style = if share >= HOT_SHARE {
-                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
-            } else if share >= WARM_SHARE {
-                Style::default().fg(Color::Yellow)
-            } else {
-                Style::default()
-            };
-
-            let mut style = Style::default();
-            if index == ui.selected() {
-                style = style.bg(Color::Blue).add_modifier(Modifier::BOLD);
-            }
-
-            Row::new(vec![
-                Cell::from(name),
-                Cell::from(format::bytes(row.bytes)),
-                Cell::from(format!("{:.1}%", share * 100.0)),
-                Cell::from(cost.to_string()).style(cost_style),
-                Cell::from(row.detail.clone().unwrap_or_default())
-                    .style(Style::default().fg(Color::DarkGray)),
-            ])
-            .style(style)
+            build_table_row(row, index == ui.selected(), name_col, total_bytes, total_cost)
         })
         .collect();
 
     let table = Table::new(
         table_rows,
         [
-            Constraint::Min(12),
+            Constraint::Fill(2),
             Constraint::Length(10),
             Constraint::Length(7),
-            Constraint::Length(12),
-            Constraint::Length(14),
+            Constraint::Length(19),
+            Constraint::Fill(1),
         ],
     )
     .header(
@@ -232,6 +188,68 @@ fn render_rows(frame: &mut Frame<'_>, area: Rect, snapshot: &Snapshot, ui: &UiSt
     );
 
     frame.render_widget(table, area);
+}
+
+fn build_table_row(
+    row: &VisibleRow,
+    selected: bool,
+    name_col: usize,
+    total_bytes: u64,
+    total_cost: i128,
+) -> Row<'static> {
+    let marker = if row.has_children {
+        if row.expanded {
+            "-"
+        } else {
+            "+"
+        }
+    } else {
+        " "
+    };
+    let prefix_len = row.depth * 2 + 2;
+    let name_width = name_col.saturating_sub(prefix_len).max(4);
+    let name = format!(
+        "{}{marker} {}",
+        "  ".repeat(row.depth),
+        format::truncate(&row.label, name_width)
+    );
+    let byte_share = row.bytes as f64 / total_bytes as f64;
+    let cost = Money::from_nano_usd(row.cost_nano_usd);
+    let cost_text = match row.confidence {
+        Confidence::Priced => cost.to_string(),
+        Confidence::NoRate => format!("{cost} (no rate)"),
+        Confidence::NotPriceable => format!("{cost} (unpriced)"),
+    };
+
+    let cost_share = if total_cost > 0 {
+        row.cost_nano_usd as f64 / total_cost as f64
+    } else {
+        0.0
+    };
+    let cost_style = if row.confidence != Confidence::Priced {
+        Style::default().fg(Color::DarkGray)
+    } else if cost_share >= HOT_SHARE {
+        Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+    } else if cost_share >= WARM_SHARE {
+        Style::default().fg(Color::Yellow)
+    } else {
+        Style::default()
+    };
+
+    let mut style = Style::default();
+    if selected {
+        style = style.bg(Color::Blue).add_modifier(Modifier::BOLD);
+    }
+
+    Row::new(vec![
+        Cell::from(name),
+        Cell::from(format::bytes(row.bytes)),
+        Cell::from(format!("{:.1}%", byte_share * 100.0)),
+        Cell::from(cost_text).style(cost_style),
+        Cell::from(row.detail.clone().unwrap_or_default())
+            .style(Style::default().fg(Color::DarkGray)),
+    ])
+    .style(style)
 }
 
 fn render_warnings(frame: &mut Frame<'_>, area: Rect, snapshot: &Snapshot) {
@@ -821,5 +839,76 @@ nat_processing = "0.045"
             text.contains(&selected_label),
             "the selected row {selected_label} scrolled off screen"
         );
+    }
+
+    #[test]
+    fn an_unpriced_row_is_marked_rather_than_rendered_as_zero_dollars() {
+        let mut agg = Aggregator::new();
+        let proc = ProcKey {
+            tgid: 42,
+            start_time_ns: 42,
+        };
+        agg.record_process(
+            proc,
+            ProcessMeta {
+                comm: Some("consul".into()),
+                ..Default::default()
+            },
+        );
+        agg.ingest(FlowDelta {
+            id: FlowId {
+                proc,
+                cgroup_id: 0,
+                dest: "10.0.9.9".parse().unwrap(),
+            },
+            bytes: GIB,
+            packets: 1,
+        });
+
+        let text = draw(
+            &agg,
+            &UiState::new(),
+            &model(true, false),
+            &context(),
+            100,
+            24,
+        )
+        .join("\n");
+        assert!(text.contains("(unpriced)"), "{text}");
+    }
+
+    #[test]
+    fn stale_rates_are_flagged_in_the_header() {
+        // The fixture table is dated 2026-08-27, more than 90 days old.
+        let text = standard(&UiState::new()).join("\n");
+        assert!(text.contains("STALE RATES"), "{text}");
+    }
+
+    #[test]
+    fn the_detail_column_shows_the_full_cloud_service_on_a_wide_terminal() {
+        let agg = aggregator();
+        let mut ui = UiState::new();
+        let m = model(true, false);
+        let map = netmap();
+        let snapshot = agg.snapshot(SnapshotContext {
+            netmap: &map,
+            model: &m,
+            pivot: &ui.pivot(),
+            elapsed: Duration::from_secs(10),
+        });
+        // Expand `backup` -> `intra-region` -> `52.217.1.1`.
+        ui.on_key(Key::Down, &snapshot);
+        ui.on_key(Key::Right, &snapshot);
+        let snapshot = agg.snapshot(SnapshotContext {
+            netmap: &map,
+            model: &m,
+            pivot: &ui.pivot(),
+            elapsed: Duration::from_secs(10),
+        });
+        ui.on_key(Key::Down, &snapshot);
+        ui.on_key(Key::Right, &snapshot);
+
+        let text = draw(&agg, &ui, &m, &context(), 120, 24).join("\n");
+        assert!(text.contains("aws us-east-1 S3"), "{text}");
     }
 }

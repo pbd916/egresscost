@@ -111,8 +111,9 @@ pub fn watch(mut collector: Box<dyn Collector>, setup: &Setup, common: &Common) 
         .checked_sub(interval)
         .unwrap_or_else(Instant::now);
     let mut snapshot = None;
-    // Whether a poll or a new grouping changed what the snapshot would show.
+    // Whether a poll arrived since the last snapshot, or the grouping changed.
     let mut stale = true;
+    let mut pivot_changed = false;
 
     loop {
         if last_poll.elapsed() >= interval {
@@ -125,9 +126,10 @@ pub fn watch(mut collector: Box<dyn Collector>, setup: &Setup, common: &Common) 
         // Pricing every flow is the costly step, so it runs when something
         // changed, not on every wake-up. Freezing keeps the numbers still while
         // collection continues, so a row can be read without it moving
-        // underneath the cursor.
-        if stale && !ui.is_frozen() {
+        // underneath the cursor; switching pivot still rebuilds the view.
+        if (stale && !ui.is_frozen()) || pivot_changed {
             snapshot = None;
+            pivot_changed = false;
         }
         let shown: &_ = snapshot.get_or_insert_with(|| {
             stale = false;
@@ -159,6 +161,7 @@ pub fn watch(mut collector: Box<dyn Collector>, setup: &Setup, common: &Common) 
                         Action::Quit => break,
                         Action::Reset => {
                             aggregator.reset();
+                            ui.reset();
                             started = Instant::now();
                             snapshot = None;
                             ui.status = Some("counters reset".into());
@@ -171,7 +174,7 @@ pub fn watch(mut collector: Box<dyn Collector>, setup: &Setup, common: &Common) 
                         }
                         Action::None => {}
                     }
-                    stale |= ui.pivot_name() != grouping;
+                    pivot_changed |= ui.pivot_name() != grouping;
                 }
             }
         }
