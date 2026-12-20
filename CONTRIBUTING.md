@@ -89,10 +89,10 @@ results, and what is not measured yet, are in
 
 | Workflow | Checks |
 |---|---|
-| `ci` | format, clippy `pedantic` as errors, tests on Linux and macOS, three Linux cross-builds, BPF type-check, MSRV, licences and advisories, coverage, docs, spelling, rate-table age |
-| `kernel` | builds the object, loads it into the runner's kernel, and checks byte counts and attribution against real traffic; on `main`, again under 5.15, 6.1, 6.6, 6.12 and 6.18 (LTS) and 7.3 (newest) |
-| `data` | weekly: fetches the IP-range files and fails if a provider changed their format; opens an issue when the rate table is over 90 days old |
-| `release` | when `main` sets a version that has no tag: builds static musl binaries for x86-64 and ARM64, tags the commit and publishes them, with checksums |
+| `CI` | format, clippy `pedantic` as errors, tests on Linux and macOS, three Linux cross-builds, BPF type-check, MSRV, licences and advisories, coverage, docs, spelling, rate-table age |
+| `Kernel` | builds the object, loads it into the runner's kernel, and checks byte counts and attribution against real traffic; on `main`, again under 5.15, 6.1, 6.6, 6.12 and 6.18 (LTS) and 7.3 (newest) |
+| `Data` | weekly: fetches the IP-range files and fails if a provider changed their format; opens an issue when the rate table is over 90 days old |
+| `Release` | when `main` sets a version that has no tag: builds static musl binaries for x86-64 and ARM64, tags the commit and publishes them, with checksums |
 
 ## Commits and pull requests
 
