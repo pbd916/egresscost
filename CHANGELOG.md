@@ -8,6 +8,42 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Attribute IPv6 UDP traffic through a best-effort `udpv6_sendmsg` probe.
+- Flag a rate table older than 90 days as stale in the interactive view, reports
+  and `egresscost prices`.
+
+### Changed
+
+- Group snapshot rows by typed keys instead of per-flow strings, store IPv4
+  prefixes as 32-bit keys in `NetMap` without re-interning decoded tables, bound
+  `/proc/<pid>/cmdline` reads, and stop cloud metadata probing on the first
+  unreachable connection error.
+- Compute monthly cost projections in exact integer nano-USD rather than float.
+- Capitalise CI workflow, job and step names, and drop the unused `insta`
+  dev-dependency.
+
+### Fixed
+
+- The interactive view now marks `no rate` and `unpriced` rows instead of
+  rendering them as `$0.00`, keeps the detail column readable on wide terminals,
+  colours cost by cost share rather than byte share, rebuilds on a pivot change
+  while frozen, and tracks expanded rows by label path across reorderings.
+- Pivoting by destination keeps local and private traffic out of `internet`, and
+  IPv4 limited broadcast (`255.255.255.255`) is classified as `local`.
+- `egresscost record` bounds its sleep to the remaining `--duration`, flushes
+  every frame, and stops cleanly on `SIGTERM`.
+- `netmap::decode` bounds allocations before reading a compiled table,
+  `parse_duration` refuses out-of-range durations instead of panicking, `Money`
+  parsing and rate scaling cannot overflow, date parsing rejects impossible
+  calendar dates, and process metadata reclaims inactive entries once full.
+- Container ID parsing handles colons in cgroup paths, and AWS metadata
+  detection prefers `/latest/meta-data/placement/region` for Local Zones.
+- Fixed the inverted `grep -qv` check in the `Data` workflow, updated
+  `scripts/set-version.sh` to match the current release process, and updated the
+  `xtask` `bpf-linker` hint.
+
 ### Security
 
 - Control characters in process names, command lines and container ids

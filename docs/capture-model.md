@@ -72,7 +72,8 @@ trace.
 | Ethernet framing excluded | under-reports | ~0.9 % at 1500 MTU, and not billed anyway |
 | Datagrams fragmented after the hook | under-reports | one IP header per extra fragment, ~1.4 % of those bytes in IPv4 |
 | Packets before a socket's first `sendmsg` | unattributed, not lost | a handful per connection |
-| Protocols other than TCP and UDP, and UDP over IPv6 | unattributed, not lost | all of their bytes: no probe records their owner |
+| Protocols other than TCP and UDP | unattributed, not lost | all of their bytes: no probe records their owner |
+| Packets sent while draining a flow map entry | under-reports | packets on that flow between reading and deleting its entry, once per poll |
 | PID recycled within one poll interval | misattributed | at most one interval of that PID's bytes |
 | Volume tiering ignored | **over**-reports | first-tier rate always; your real rate is lower or equal |
 | Flow map full | under-reports | stated in the warning, to the byte |
