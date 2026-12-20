@@ -141,7 +141,7 @@ Names are stable, line numbers are not.
 | `ebpf` | `main.rs`: maps `SOCK_OWNER`, `PROC_INFO`, `FLOW_BYTES`, `STATS`; `egress` counts and joins, `on_the_wire` adds the headers of every GSO segment, `claim` records owners. Tested by `collect/tests/kernel.rs` |
 | `netmap` | `prefix.rs` CIDR parsing; `resolver.rs` longest-prefix match, and on an equal prefix a named service beats `EC2`, which beats `AMAZON`; `table.rs` the compiled table format |
 | `pricing` | `money.rs` (its `Deserialize` refuses floats and negative amounts); `path.rs` the local, private or cloud decision; `table.rs` region overrides; `model.rs` `CostModel::cost`, `traverses_nat`; `staleness.rs` |
-| `core` | `aggregate.rs`, the largest file: read `build` and `group_for` first. `snapshot.rs`, `flow.rs` are plain data |
+| `core` | `aggregate.rs`, the largest file: read `build` and `key_for` first. `snapshot.rs`, `flow.rs` are plain data |
 | `collect` | `collector.rs` the trait; `ebpf.rs` the loader (Linux); `replay.rs`, `mock.rs`; `capture.rs` the file format; `preflight.rs`; `procfs.rs`; `route.rs` NAT detection; `identity.rs` instance metadata |
 | `egresscost` | `main.rs` (the SIGINT handler does one atomic store); `cli.rs`; `setup.rs` options into a `CostModel`; `app.rs` the commands; `report.rs`; `terminal.rs` the loop; `tui/state.rs` behaviour, `tui/view.rs` drawing |
 | `xtask` | `main.rs` `fetch-data`, `compile-data`, `build-ebpf`, `check-prices`, downloads with `curl`; `ingest.rs` the three providers' formats |
@@ -154,7 +154,7 @@ tested by pressing keys and reading the state.
 | Question | Read first |
 |---|---|
 | Why is this figure wrong? | `CostModel::cost`, then `Classifier::classify` |
-| Why is this row labelled that? | `Aggregator::group_for` |
+| Why is this row labelled that? | `Aggregator::describe_key` |
 | Why is nothing attributed? | `lookup_owner` in the eBPF crate, then `EbpfCollector::identify_flows` |
 | Why will it not start? | `preflight::run` |
 | Why is a destination "internet"? | `NetMap::lookup`, and check the table is not empty |
