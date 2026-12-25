@@ -1,6 +1,6 @@
 # egresscost
 
-[![Rust](https://img.shields.io/badge/rust-1.100.1-B7410E?style=flat-square&logo=rust)](rust-toolchain.toml)
+[![Rust](https://img.shields.io/badge/rust-1.101.0-B7410E?style=flat-square&logo=rust)](rust-toolchain.toml)
 [![MSRV](https://img.shields.io/badge/msrv-1.98-B7410E?style=flat-square)](Cargo.toml)
 [![Linux](https://img.shields.io/badge/linux-5.12%2B-FCC624?style=flat-square&logo=linux&logoColor=black)](#requirements)
 [![eBPF](https://img.shields.io/badge/eBPF-aya_0.16-6C3483?style=flat-square)](crates/egresscost-ebpf)
