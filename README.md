@@ -1,5 +1,6 @@
 # egresscost
 
+[![CI](https://img.shields.io/github/actions/workflow/status/pbd916/egresscost/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/pbd916/egresscost/actions/workflows/ci.yml)
 [![Rust](https://img.shields.io/badge/rust-1.101.0-B7410E?style=flat-square&logo=rust)](rust-toolchain.toml)
 [![MSRV](https://img.shields.io/badge/msrv-1.98-B7410E?style=flat-square)](Cargo.toml)
 [![Linux](https://img.shields.io/badge/linux-5.12%2B-FCC624?style=flat-square&logo=linux&logoColor=black)](#requirements)
