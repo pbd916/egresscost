@@ -6,3 +6,4 @@ Cargo.lock.bak
 /coverage
 .DS_Store
 /captures
+/*.jsonl
