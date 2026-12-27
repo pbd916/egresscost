@@ -99,17 +99,19 @@ results, and what is not measured yet, are in
 - [Conventional Commits](https://www.conventionalcommits.org/):
   `type(scope): subject`, lower case, imperative, as `git log` shows.
 - One concern per commit: code, its tests, then the documentation.
-- A pull request says what changes, why, and how it was checked. It adds a line
-  under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) when a user would notice.
+- A pull request says what changes, why, and how it was checked. When a user
+  would notice, it is also a release: see below.
+- A push straight to `main` adds its line, if any, to the last release in
+  [CHANGELOG.md](CHANGELOG.md), without a new version. "Unreleased" stays empty.
 - Pull requests are merged with rebase, so each commit lands as it is.
 
 ## Releasing
 
 A release is a pull request that sets the new version in the workspace
-`Cargo.toml`, in the kernel crate's, and in both `Cargo.lock`, and moves
-"Unreleased" in `CHANGELOG.md` under `## [x.y.z] - YYYY-MM-DD`. Once it is
-merged, the [release workflow](.github/workflows/release.yml) finds a version
-with no tag. It builds static musl binaries for x86-64 and ARM64, with the eBPF
-object and the AWS and GCP ranges inside, then publishes `vx.y.z` with that
-changelog section as its notes and a `.sha256` per archive. Started by hand,
-the workflow only builds: a dry run that publishes nothing.
+`Cargo.toml`, in the kernel crate's, and in both `Cargo.lock`, and adds its
+changes to `CHANGELOG.md` under `## [x.y.z] - YYYY-MM-DD`. Once it is merged,
+the [release workflow](.github/workflows/release.yml) finds a version with no
+tag. It builds static musl binaries for x86-64 and ARM64, with the eBPF object
+and the AWS and GCP ranges inside, then publishes `vx.y.z` with that changelog
+section as its notes and a `.sha256` per archive. Started by hand, the workflow
+only builds: a dry run that publishes nothing.

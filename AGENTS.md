@@ -198,8 +198,11 @@ tested by pressing keys and reading the state.
   named `<type>/<short-description>`. The body says what changes, why, what was
   checked and what was not. Merge with **Rebase and merge**, once CI is green.
   Never force-push `main`: the ruleset refuses it.
-- **`CHANGELOG.md`** gets a line under `Unreleased` for anything a user or a
-  maintainer would notice, in Keep a Changelog order.
+- **`CHANGELOG.md`** gets a line for anything a user or a maintainer would
+  notice, in Keep a Changelog order. A pull request that adds one dates its own
+  release and sets the version (`CONTRIBUTING.md`, "Releasing"). A push straight
+  to `main` adds its line to the last release, without a new version.
+  `Unreleased` stays empty.
 - **Every change fixes the documents it makes wrong,** in the same pull
   request: grep the Markdown for the name, path, version or count that changed.
 

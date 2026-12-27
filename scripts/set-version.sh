@@ -31,6 +31,6 @@ cargo metadata --manifest-path crates/egresscost-ebpf/Cargo.toml --format-versio
 
 echo
 echo "Updated. Now:"
-echo "  1. move the CHANGELOG's [Unreleased] section under [$version] - YYYY-MM-DD"
+echo "  1. add the changes to the CHANGELOG under [$version] - YYYY-MM-DD"
 echo "  2. commit on a branch and open a pull request"
 echo "  3. merging to main publishes v$version automatically"
