@@ -21,6 +21,10 @@ pub struct Identities {
     proc_root: PathBuf,
     ticks_per_sec: u64,
     last_seen: HashMap<u32, ProcKey>,
+    /// Processes that had exited before any poll read them, and whether this
+    /// poll has seen bytes of theirs.
+    unseen: HashMap<u32, (ProcKey, bool)>,
+    unseen_count: u64,
 }
 
 impl Identities {
@@ -30,18 +34,34 @@ impl Identities {
             proc_root,
             ticks_per_sec: ticks_per_sec.max(1),
             last_seen: HashMap::new(),
+            unseen: HashMap::new(),
+            unseen_count: 0,
         }
     }
 
     /// The identity of the process that holds `tgid` now. One that has exited
-    /// keeps the identity it was last seen with, or gets a start time of zero.
+    /// keeps the identity it was last seen with.
+    ///
+    /// One that exited before any poll read it has no known start time. A rank
+    /// takes its place, so that two such processes never share a row because
+    /// they had the same PID in turn. Real start times are whole clock ticks,
+    /// millions of nanoseconds, which a rank does not reach.
     pub fn identify(&mut self, tgid: u32) -> ProcKey {
         let stat = read_stat(&self.proc_root.join(tgid.to_string()));
         let Some(ticks) = stat.as_deref().and_then(parse_start_time) else {
-            return self.last_seen.get(&tgid).copied().unwrap_or(ProcKey {
-                tgid,
-                start_time_ns: 0,
+            if let Some(key) = self.last_seen.get(&tgid) {
+                return *key;
+            }
+            let (key, in_use) = self.unseen.entry(tgid).or_insert_with(|| {
+                self.unseen_count += 1;
+                let key = ProcKey {
+                    tgid,
+                    start_time_ns: self.unseen_count,
+                };
+                (key, true)
             });
+            *in_use = true;
+            return *key;
         };
         let key = ProcKey {
             tgid,
@@ -55,10 +75,14 @@ impl Identities {
 
     /// Forgets the processes that have exited, so that the next holder of a
     /// PID cannot be given a dead process's identity, and the cache stays small.
+    ///
+    /// One that no poll read keeps its rank while each poll finds bytes of its
+    /// own: a socket can still send after its owner has exited.
     pub fn forget_exited(&mut self) {
         let root = &self.proc_root;
         self.last_seen
             .retain(|tgid, _| root.join(tgid.to_string()).exists());
+        self.unseen.retain(|_, (_, in_use)| std::mem::take(in_use));
     }
 }
 
@@ -389,14 +413,29 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut ids = Identities::new(root.path().to_path_buf(), 100);
         start(root.path(), 1234, 500);
-        ids.identify(1234);
+        let dead = ids.identify(1234);
         exit(root.path(), 1234);
         ids.forget_exited();
-        assert_eq!(
-            ids.identify(1234).start_time_ns,
-            0,
+        assert_ne!(
+            ids.identify(1234),
+            dead,
             "a dead process's identity must not be handed out again"
         );
+    }
+
+    #[test]
+    fn two_processes_no_poll_read_do_not_share_an_identity() {
+        // The regression: both got a start time of zero, so the second one
+        // renamed the row of the first and added its bytes to it.
+        let root = tempfile::tempdir().unwrap();
+        let mut ids = Identities::new(root.path().to_path_buf(), 100);
+        let first = ids.identify(1234);
+        ids.forget_exited();
+        assert_eq!(ids.identify(1234), first, "its socket still sends");
+        ids.forget_exited();
+        // A poll without bytes of its own: the PID is free for another.
+        ids.forget_exited();
+        assert_ne!(ids.identify(1234), first);
     }
 
     #[test]
