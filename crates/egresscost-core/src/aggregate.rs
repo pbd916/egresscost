@@ -96,6 +96,10 @@ impl Aggregator {
     /// Attaches a name and container to a process. Control characters in
     /// them become `?`: a process names itself, and a newline or an escape
     /// sequence would forge rows in a report or act on the terminal.
+    ///
+    /// What is already known stays when the new reading lacks it: the last one
+    /// of a process that has exited holds its name at most, and would move all
+    /// of its traffic out of its container's row.
     pub fn record_process(&mut self, key: ProcKey, meta: ProcessMeta) {
         if self.processes.len() >= self.process_limit && !self.processes.contains_key(&key) {
             // Reclaim metadata for processes with no active flow so a long run
@@ -106,12 +110,16 @@ impl Aggregator {
                 return;
             }
         }
-        let meta = ProcessMeta {
-            comm: meta.comm.map(printable),
-            cmdline: meta.cmdline.map(printable),
-            container_id: meta.container_id.map(printable),
-        };
-        self.processes.insert(key, meta);
+        let known = self.processes.entry(key).or_default();
+        for (known, new) in [
+            (&mut known.comm, meta.comm),
+            (&mut known.cmdline, meta.cmdline),
+            (&mut known.container_id, meta.container_id),
+        ] {
+            if let Some(new) = new {
+                *known = Some(printable(new));
+            }
+        }
     }
 
     /// Replaces the kernel counters. They are absolute, not deltas.
@@ -898,6 +906,31 @@ nat_processing = "0.045"
         let f = Fixture::new(false);
         let snap = f.snapshot(&agg, &Pivot::new(vec![Dimension::Container]));
         assert_eq!(snap.roots[0].label, "3f2a1b4c5d6e");
+    }
+
+    #[test]
+    fn a_process_that_exits_keeps_its_container() {
+        // The last poll finds nothing in /proc, only the name the kernel kept.
+        let mut agg = Aggregator::new();
+        agg.record_process(
+            proc(100),
+            ProcessMeta {
+                comm: Some("nginx".into()),
+                cmdline: Some("nginx -g".into()),
+                container_id: Some("a".repeat(64)),
+            },
+        );
+        agg.ingest(delta(flow(100, "203.0.113.9"), GIB));
+        agg.record_process(
+            proc(100),
+            ProcessMeta {
+                comm: Some("nginx".into()),
+                ..Default::default()
+            },
+        );
+        let f = Fixture::new(false);
+        let snap = f.snapshot(&agg, &Pivot::new(vec![Dimension::Container]));
+        assert_eq!(snap.roots[0].label, "a".repeat(12));
     }
 
     #[test]
