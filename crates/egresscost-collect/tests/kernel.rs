@@ -294,7 +294,9 @@ fn one_live_process_keeps_one_identity() {
     }
     assert!(!identities.is_empty(), "some traffic should have been seen");
     assert!(
-        identities.values().all(|&start| start > 0),
+        // Whole clock ticks: a smaller number is the rank of a process that was
+        // not read.
+        identities.values().all(|&start| start >= 1_000_000),
         "every live process should have a start time read from /proc"
     );
 }
