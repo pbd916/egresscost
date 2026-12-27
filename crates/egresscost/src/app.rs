@@ -285,37 +285,37 @@ pub fn run_prices(setup: &Setup) {
     }
 }
 
-/// Creates or empties a file that only its owner can read: captures and
-/// exports hold every process's destinations and command line.
+/// Creates a file that only its owner can read, in place of the one there:
+/// captures and exports hold every process's destinations and command line.
 ///
 /// Another user who can write to the directory could have put a file or a
 /// link there first, to read what is written or to have a run with sudo
 /// overwrite another file. So a link is refused, and so is a file that
-/// belongs to someone else or has other names; an existing file is made
-/// private before it is emptied.
+/// belongs to someone else or has other names. An existing file is removed
+/// rather than emptied: whoever had it open would read the new one too.
 #[cfg(unix)]
 pub(crate) fn create_private(path: &std::path::Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .mode(0o600)
-        // A FIFO put in its place would otherwise block the open for good.
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    let meta = file.metadata()?;
     // SAFETY: geteuid has no preconditions and cannot fail.
     let owner = unsafe { libc::geteuid() };
-    if !meta.is_file() || meta.uid() != owner || meta.nlink() != 1 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "refusing to write: the file is not a plain file of this user's",
-        ));
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() || meta.uid() != owner || meta.nlink() != 1 => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "refusing to write: the file is not a plain file of this user's",
+            ));
+        }
+        Ok(_) => std::fs::remove_file(path)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
     }
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    file.set_len(0)?;
-    Ok(file)
+    // create_new fails on whatever took the name in between, a link included.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
 }
 
 #[cfg(not(unix))]
@@ -428,17 +428,22 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn an_existing_capture_is_made_private_and_emptied() {
+    fn an_existing_capture_is_replaced_by_a_private_one() {
+        use std::io::{Read as _, Write as _};
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("capture.jsonl");
         std::fs::write(&path, "old").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        create_private(&path).unwrap();
+        let mut opened_before = std::fs::File::open(&path).unwrap();
+        create_private(&path).unwrap().write_all(b"new").unwrap();
         let meta = std::fs::metadata(&path).unwrap();
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
-        assert_eq!(meta.len(), 0);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        let mut seen = String::new();
+        opened_before.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, "old", "a reader of the old file must not see the new");
     }
 
     #[cfg(unix)]
