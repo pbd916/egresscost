@@ -107,17 +107,17 @@ impl EbpfCollector {
                 .load()
                 .map_err(|e| LoadError::Verifier(REQUIRED_PROGRAM, with_causes(&e)))?;
 
-            if !attach_point_allowed(&config.cgroup_path, runs_privileged()) {
-                return Err(LoadError::Cgroup(
-                    config.cgroup_path.display().to_string(),
-                    "this binary runs with capabilities, so it attaches only at the root of \
-                     the cgroup v2 mount"
-                        .to_owned(),
-                ));
-            }
             let cgroup = std::fs::File::open(&config.cgroup_path).map_err(|e| {
                 LoadError::Cgroup(config.cgroup_path.display().to_string(), e.to_string())
             })?;
+            if !attach_point_allowed(&cgroup, runs_privileged()) {
+                return Err(LoadError::Cgroup(
+                    config.cgroup_path.display().to_string(),
+                    "this binary runs with capabilities, so it attaches only at the root of \
+                     the cgroup v2 hierarchy, outside any container"
+                        .to_owned(),
+                ));
+            }
             // aya attaches with a bpf link, which shares the cgroup with other
             // programs anyway; `bpf_link_create` refuses BPF_F_ALLOW_MULTI with EINVAL.
             let link = program
@@ -449,23 +449,25 @@ fn object_path(
 }
 
 /// Whether the program may attach at `cgroup`. A binary that runs with
-/// capabilities its caller lacks attaches only at the root of a mount: below
-/// it, the always-allow program would replace an egress filter that an
+/// capabilities its caller lacks attaches only at the root of the hierarchy:
+/// below it, the always-allow program would replace an egress filter that an
 /// ancestor attached with override allowed, for that subtree.
-fn attach_point_allowed(cgroup: &Path, privileged: bool) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
+///
+/// It takes the open directory that is then attached, not its path: a link
+/// could point elsewhere by the time the path is opened.
+fn attach_point_allowed(cgroup: &std::fs::File, privileged: bool) -> bool {
+    use std::os::fd::AsRawFd as _;
 
     if !privileged {
         return true;
     }
-    // The root of a mount is on another device than its parent, or is `/`.
-    match (
-        std::fs::metadata(cgroup),
-        std::fs::metadata(cgroup.join("..")),
-    ) {
-        (Ok(dir), Ok(parent)) => dir.dev() != parent.dev() || dir.ino() == parent.ino(),
-        _ => false,
-    }
+    // The kernel gives a `cgroup.type` to every cgroup but the root. The root
+    // of a mount proves nothing: in a cgroup namespace, it is any cgroup.
+    // SAFETY: the descriptor is open for as long as `cgroup` is borrowed, and
+    // the name is a NUL-terminated string.
+    let found =
+        unsafe { libc::faccessat(cgroup.as_raw_fd(), c"cgroup.type".as_ptr(), libc::F_OK, 0) };
+    found != 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::NotFound
 }
 
 /// Whether the kernel ran this binary with more privilege than its caller has,
@@ -520,12 +522,17 @@ mod tests {
     }
 
     #[test]
-    fn a_binary_with_capabilities_attaches_only_at_a_mount_root() {
+    fn a_binary_with_capabilities_attaches_only_at_the_root_cgroup() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(attach_point_allowed(dir.path(), false));
-        assert!(!attach_point_allowed(dir.path(), true));
-        assert!(attach_point_allowed(Path::new("/"), true));
-        assert!(!attach_point_allowed(Path::new("/no/such/cgroup"), true));
+        let cgroup = std::fs::File::open(dir.path()).unwrap();
+        assert!(attach_point_allowed(&cgroup, true));
+        // What the kernel puts in every cgroup but the root.
+        std::fs::write(dir.path().join("cgroup.type"), "domain\n").unwrap();
+        assert!(!attach_point_allowed(&cgroup, true));
+        assert!(attach_point_allowed(&cgroup, false));
+        // Not a directory: the answer is unknown, so it is no.
+        let file = std::fs::File::open(dir.path().join("cgroup.type")).unwrap();
+        assert!(!attach_point_allowed(&file, true));
     }
 
     #[test]
