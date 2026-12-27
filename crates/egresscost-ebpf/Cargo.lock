@@ -98,11 +98,11 @@ dependencies = [
 
 [[package]]
 name = "egresscost-abi"
-version = "0.0.4"
+version = "0.0.5"
 
 [[package]]
 name = "egresscost-ebpf"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "aya-ebpf",
  "egresscost-abi",

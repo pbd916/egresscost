@@ -8,6 +8,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-27
+
 ### Changed
 
 - The pinned Rust toolchain moves from 1.100.1 to 1.101.0.
