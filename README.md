@@ -133,7 +133,7 @@ egresscost preflight
 The binary sees every process's traffic, so only root and the `egresscost`
 group may run it. `setcap` comes last: changing the file clears the
 capabilities. Installed this way, it attaches only at the root of the cgroup v2
-mount, and refuses a `--cgroup` below it.
+hierarchy, and refuses a `--cgroup` below it, or the one a container sees.
 
 Azure's ranges are not inside, because Microsoft moves its file every week. On
 Azure, build a table from a clone with `cargo xtask fetch-data --azure <file>`
@@ -195,8 +195,9 @@ cargo run -p egresscost -- replay docs/example-capture.jsonl
 ```
 
 A capture holds every process's destinations, byte counts and command line,
-and is written readable by its owner only, even over an existing file; a link
-is refused. Read it before sharing it.
+and is written readable by its owner only. An existing file is replaced, not
+written over, so whoever has it open does not see the new one; a link is
+refused. Read it before sharing it.
 
 ## How it works
 
@@ -236,7 +237,8 @@ flowchart LR
   shadow copy, and a finished flow is not reported again.
 - **PID reuse is handled in userspace:** the start time in `/proc/<pid>/stat`
   is read again on every poll. A PID recycled within one poll interval can put
-  at most that interval's bytes in the wrong row.
+  at most that interval's bytes in the wrong row. Processes too short-lived for
+  a poll to read them get a row each, even when they had the same PID.
   The name the kernel keeps for a process is renewed on each send, so a
   reused PID does not show the name of the process that held it before.
 
