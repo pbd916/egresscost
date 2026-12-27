@@ -12,6 +12,22 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The pinned Rust toolchain moves from 1.100.1 to 1.101.0.
 
+### Fixed
+
+- A process that sends and then exits keeps its container and its command line.
+  The last poll erased them, which moved all of its traffic to `(host)`.
+- Two processes too short-lived for a poll to read them no longer share a row
+  when they had the same PID in turn.
+
+### Security
+
+- A capture or an export replaces an existing file instead of writing into it:
+  another user who had opened the old file could read the new one. The
+  directory must be writable.
+- A binary that runs with capabilities checks the cgroup directory it has
+  opened, not its path, and accepts only the root of the hierarchy. A link
+  swapped in time, or the root a container sees, got past the check.
+
 ## [0.0.4] - 2026-12-20
 
 ### Added
