@@ -3,6 +3,20 @@
 Per-process cloud egress cost, on Linux, with eBPF. The README says what the
 tool is for; this file is for whoever changes the code.
 
+## When implementing
+
+- **Security is non-negotiable.** Treat every input, boundary, capability,
+  kernel/userspace ABI, file path, capture, `/proc` read, dependency, parser
+  and workflow permission as hostile: fail closed, enforce least privilege,
+  avoid implicit trust, and cover security invariants with tests before
+  finishing. Never relax a check, a capability bound, a permission or a
+  workflow boundary to make a change pass.
+- **Keep a running list of taste and design decisions.** Non-negotiable on
+  every implementation task: while implementing, keep a running list of the
+  taste and design decisions you run into that were not in the user's prompt,
+  and output them at the end alongside the other options you considered for
+  each one.
+
 ## The invariants
 
 Each one is there because breaking it makes the tool lie without a sound.
